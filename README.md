@@ -73,7 +73,15 @@ returns candidate data, it answers only requests made from the computer it runs 
 (`server/src/middleware/localOnly.ts`). Do not remove that check without protecting the admin API.
 
 - **Frontend** (`.env`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
-- **Server** (`server/.env`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_ALLOWED_PROVIDERS=email`.
+- **Server** (`server/.env`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_ALLOWED_PROVIDERS=email`,
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
+- Sign-in links are emailed by the server over your own SMTP account (Nodemailer), not by Supabase's
+  built-in mailer (limited to a few emails per hour). `POST /api/v1/auth/magic-link` asks Supabase to
+  create the link (`auth.admin.generateLink`, which sends nothing) and mails it over SMTP; Supabase
+  still issues and verifies the session. With Gmail use `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`,
+  your address as `SMTP_USER` and `MAIL_FROM`, and an App Password as `SMTP_PASS` (Gmail sends up to
+  about 500 emails a day). Each address can request one link per minute. Add the app's URL (e.g.
+  `http://localhost:5173`) to Supabase → Authentication → URL Configuration → Redirect URLs.
 - Editing activity is recorded and sent with each submission, for the admin heatmaps
   (`src/telemetry/`, stored in `server/data/activity/`). Candidates are told on the sign-in page.
 

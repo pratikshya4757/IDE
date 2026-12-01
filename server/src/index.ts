@@ -1,3 +1,5 @@
+import nodemailer from 'nodemailer'
+
 import { createApp } from './app.js'
 import { loadEnv } from './config/env.js'
 import { createLogger } from './lib/logger.js'
@@ -18,10 +20,23 @@ if (supabase) {
   logger.warn('Supabase is not configured: nobody can sign in, so every execution request will be rejected')
 }
 
+const mailer = env.SMTP_HOST
+  ? nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_PORT === 465, // other ports upgrade with STARTTLS
+      auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
+    })
+  : null
+if (!mailer || !env.MAIL_FROM) {
+  logger.warn('SMTP_HOST or MAIL_FROM is not set: sign-in links cannot be emailed')
+}
+
 const app = createApp({
   env,
   logger,
   supabase,
+  mailer,
   executionClient: createExecutionClient({
     baseUrl: env.EXECUTION_SERVICE_URL,
     token: env.EXECUTION_SERVICE_TOKEN,

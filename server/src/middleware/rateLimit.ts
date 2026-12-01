@@ -58,9 +58,17 @@ export interface ExecutionRateLimitOptions {
   windowMs: number
   maxRuns: number
   maxConcurrent: number
+  /** Shown when the budget is spent. */
+  limitMessage?: string
 }
 
-export function executionRateLimit({ store, windowMs, maxRuns, maxConcurrent }: ExecutionRateLimitOptions) {
+export function executionRateLimit({
+  store,
+  windowMs,
+  maxRuns,
+  maxConcurrent,
+  limitMessage = 'Too many runs. Please wait a moment and try again.',
+}: ExecutionRateLimitOptions) {
   return (req: Request, res: Response, next: NextFunction) => {
     const key = req.clientKey
     const { count, resetAt } = store.hit(key, windowMs)
@@ -70,7 +78,7 @@ export function executionRateLimit({ store, windowMs, maxRuns, maxConcurrent }: 
     res.setHeader('RateLimit-Reset', String(retryAfter))
 
     if (count > maxRuns) {
-      return next(new AppError(429, 'RATE_LIMITED', 'Too many runs. Please wait a moment and try again.', { retryAfterSeconds: retryAfter }))
+      return next(new AppError(429, 'RATE_LIMITED', limitMessage, { retryAfterSeconds: retryAfter }))
     }
     if (!store.acquire(key, maxConcurrent)) {
       return next(new AppError(429, 'RUN_IN_PROGRESS', 'A run is already in progress.', { retryAfterSeconds: 1 }))

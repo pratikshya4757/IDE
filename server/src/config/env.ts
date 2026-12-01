@@ -26,6 +26,12 @@ const EnvSchema = z.object({
   // Supabase (Database & Auth)
   SUPABASE_URL: z.url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  // SMTP server that delivers sign-in links (Supabase's own mailer allows only a few emails per hour).
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  MAIL_FROM: z.string().optional(),
   // Sign-in providers whose users may use the API (comma-separated Supabase provider ids).
   AUTH_ALLOWED_PROVIDERS: z
     .string()

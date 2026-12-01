@@ -2,6 +2,8 @@ import type { AuthError, Session } from '@supabase/supabase-js'
 
 import { supabase } from '@/lib/supabase'
 
+import { ApiError, type HttpClient } from '../api/httpClient'
+
 /**
  * Authentication service. UI components depend on this interface, not on the
  * Supabase SDK, so the provider can change without touching the modal.
@@ -11,7 +13,7 @@ export type OAuthProvider = 'google' | 'github'
 
 export type AuthResult =
   | { ok: true; session: Session | null; /** Sign-up succeeded but the email must be confirmed first. */ needsConfirmation?: boolean }
-  | { ok: false; message: string }
+  | { ok: false; message: string; /** Set when the server asks the user to wait. */ retryAfterSeconds?: number }
 
 export interface AuthService {
   getSession(): Promise<Session | null>
@@ -20,7 +22,7 @@ export interface AuthService {
   signUp(input: { fullName: string; email: string; password: string }): Promise<AuthResult>
   signInWithProvider(provider: OAuthProvider): Promise<AuthResult>
   sendPasswordReset(email: string): Promise<AuthResult>
-  /** Passwordless: sends a magic-link / OTP to the given email address. */
+  /** Passwordless: the API emails a magic link (over SMTP) to the given address. */
   signInWithMagicLink(email: string): Promise<AuthResult>
   signOut(): Promise<void>
 }
@@ -46,7 +48,8 @@ async function attempt(run: () => Promise<AuthResult>): Promise<AuthResult> {
   }
 }
 
-export const supabaseAuthService: AuthService = {
+/** `http` is the API client: magic links are sent by the server, not by Supabase's mailer. */
+export const createSupabaseAuthService = (http: HttpClient): AuthService => ({
   async getSession() {
     const { data } = await supabase.auth.getSession()
     return data.session
@@ -92,14 +95,16 @@ export const supabaseAuthService: AuthService = {
     })
   },
 
-  signInWithMagicLink(email) {
-    return attempt(async () => {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: window.location.origin },
-      })
-      return error ? { ok: false, message: describe(error) } : { ok: true, session: null }
-    })
+  async signInWithMagicLink(email) {
+    try {
+      // The link lands back here; supabase-js picks the session up from the URL.
+      await http.post('/auth/magic-link', { email, redirectTo: window.location.origin })
+      return { ok: true, session: null }
+    } catch (error) {
+      if (!(error instanceof ApiError)) return { ok: false, message: describe(error as Error) }
+      if (error.status === 0) return { ok: false, message: 'Cannot reach the sign-in service. Check your connection.' }
+      return { ok: false, message: error.message, retryAfterSeconds: error.retryAfterSeconds ?? undefined }
+    }
   },
 
   sendPasswordReset(email) {
@@ -112,4 +117,4 @@ export const supabaseAuthService: AuthService = {
   async signOut() {
     await supabase.auth.signOut()
   },
-}
+})

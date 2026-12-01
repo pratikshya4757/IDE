@@ -124,12 +124,39 @@ def _posix_limits(limits: ResourceLimits):  # type: ignore[no-untyped-def]
     import resource
 
     cpu = int(limits.timeout_s) + 1
+    # RLIMIT_NPROC counts every thread of this user account, not just the program's, so the
+    # budget goes on top of what the account already runs (a desktop session has hundreds).
+    running = _user_task_count()
+    nproc = None if running is None else running + limits.pids
 
     def apply() -> None:
         resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
         resource.setrlimit(resource.RLIMIT_FSIZE, (limits.file_size_bytes, limits.file_size_bytes))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        if hasattr(resource, "RLIMIT_NPROC"):
-            resource.setrlimit(resource.RLIMIT_NPROC, (limits.pids, limits.pids))
+        if nproc is not None and hasattr(resource, "RLIMIT_NPROC"):
+            _, hard = resource.getrlimit(resource.RLIMIT_NPROC)
+            cap = nproc if hard == resource.RLIM_INFINITY else min(nproc, hard)
+            resource.setrlimit(resource.RLIMIT_NPROC, (cap, cap))  # hard too, so the program cannot raise it
 
     return apply
+
+
+def _user_task_count() -> int | None:
+    """Threads owned by this user right now (Linux /proc); None where that cannot be read."""
+    uid = str(os.getuid())
+    total = 0
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/status", encoding="ascii", errors="replace") as f:
+                fields = dict(line.split(":", 1) for line in f if ":" in line)
+        except OSError:
+            continue  # the process exited meanwhile
+        if fields.get("Uid", "").split()[:1] == [uid]:
+            total += int(fields.get("Threads", "1").strip() or 1)
+    return total

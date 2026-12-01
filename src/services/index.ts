@@ -7,7 +7,7 @@
 
 import { createHttpAdminService, type AdminService } from './admin/adminService'
 import { createHttpClient } from './api/httpClient'
-import { supabaseAuthService, type AuthService } from './auth/authService'
+import { createSupabaseAuthService, type AuthService } from './auth/authService'
 import { createHttpExecutionService, type ExecutionService } from './execution/executionService'
 import { createHttpLiveService, type LiveService } from './live/liveService'
 import { createSupabaseWorkspaceStorage, type WorkspaceStorage } from './storage/workspaceStorage'
@@ -31,18 +31,16 @@ export const apiConfig = {
   baseUrl: import.meta.env.VITE_API_BASE_URL || '/api/v1',
 } as const
 
-const auth = supabaseAuthService
-
 // The API client sends the signed-in student's access token. It is tracked here
 // (not read from a UI store) so the service layer has no dependency on React state.
 let accessToken: string | null = null
+const http = createHttpClient({ baseUrl: apiConfig.baseUrl, getAuthToken: () => accessToken })
+const auth = createSupabaseAuthService(http)
 void auth.getSession().then(
   (session) => (accessToken = session?.access_token ?? null),
   () => undefined,
 )
 auth.onSessionChange((session) => (accessToken = session?.access_token ?? null))
-
-const http = createHttpClient({ baseUrl: apiConfig.baseUrl, getAuthToken: () => accessToken })
 
 export const services: AppServices = {
   admin: createHttpAdminService(http),

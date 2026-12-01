@@ -84,3 +84,40 @@ def test_program_closing_stdin_early_is_handled(tmp_path: Path) -> None:
     r = _run(tmp_path, "import sys; sys.stdin.close(); print('ok')", stdin=b"x" * 200_000)
     assert r.stdout.strip() == b"ok"
     assert r.exit_code == 0
+
+
+def _run_with_pids(tmp_path: Path, code: str, pids: int):
+    from app.services.sandbox.base import ResourceLimits
+    from app.services.sandbox.local_sandbox import _posix_limits
+
+    limits = ResourceLimits(timeout_s=5, memory_mb=256, cpu=1, pids=pids, output_limit_bytes=64 * 1024,
+                            file_size_bytes=1024 * 1024, workspace_writable=True)
+    return ProcessManager().run(
+        [PY, "-c", code], cwd=tmp_path, env=minimal_env(), stdin=b"",
+        limits=ProcessLimits(timeout_s=5, output_limit_bytes=64 * 1024, memory_limit_bytes=None),
+        preexec_fn=_posix_limits(limits),
+    )
+
+
+THREADS = """
+import threading, time, sys
+n = int(sys.argv[1]) if len(sys.argv) > 1 else {n}
+ts = [threading.Thread(target=time.sleep, args=(1,)) for _ in range(n)]
+started = 0
+try:
+    for t in ts: t.start(); started += 1
+except RuntimeError:
+    pass
+print(started)
+"""
+
+
+def test_process_budget_is_on_top_of_the_users_other_threads(tmp_path: Path) -> None:
+    # Regression: the cap used to count the whole desktop session, so Node could not start its threads.
+    r = _run_with_pids(tmp_path, THREADS.format(n=20), pids=128)
+    assert r.stdout.strip() == b"20"
+
+
+def test_process_budget_still_stops_runaway_threads(tmp_path: Path) -> None:
+    r = _run_with_pids(tmp_path, THREADS.format(n=200), pids=16)
+    assert int(r.stdout.strip()) < 200

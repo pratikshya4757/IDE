@@ -20,6 +20,7 @@ export type ErrorCode =
   | 'LANGUAGE_UNAVAILABLE'
   | 'EXECUTION_BUSY'
   | 'EXECUTION_SERVICE_TIMEOUT'
+  | 'EMAIL_DELIVERY_FAILED'
 
 export class AppError extends Error {
   readonly status: number

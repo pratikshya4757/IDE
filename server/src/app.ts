@@ -3,8 +3,10 @@ import helmet from 'helmet'
 import type { Logger } from 'pino'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Transporter } from 'nodemailer'
 
 import type { Env } from './config/env.js'
+import { createAuthController } from './controllers/auth.controller.js'
 import { createAdminController } from './controllers/admin.controller.js'
 import { createExecutionController } from './controllers/execution.controller.js'
 import { createLiveController, identityOf } from './controllers/live.controller.js'
@@ -29,6 +31,8 @@ export interface AppDependencies {
   executionClient: ExecutionClient
   rateLimitStore?: RateLimitStore
   supabase?: SupabaseClient | null
+  /** Sends sign-in emails; null leaves email sign-in unavailable. */
+  mailer?: Pick<Transporter, 'sendMail'> | null
   /** Where activity recorded with submissions is kept. */
   activityStore?: ActivityStore
 }
@@ -40,6 +44,7 @@ export function createApp({
   executionClient,
   rateLimitStore,
   supabase,
+  mailer,
   activityStore = new FileActivityStore(),
 }: AppDependencies) {
   const app = express()
@@ -49,6 +54,20 @@ export function createApp({
   app.use(helmet())
   app.use(requestContext(logger))
   app.use(localOnly())
+  // Public: asking for a sign-in link happens before anyone is signed in.
+  const authController = createAuthController(supabase ?? null, mailer ?? null, env.MAIL_FROM, new InMemoryRateLimitStore(), logger)
+  app.post(
+    '/api/v1/auth/magic-link',
+    express.json({ limit: '4kb' }),
+    executionRateLimit({
+      store: new InMemoryRateLimitStore(),
+      windowMs: 60_000,
+      maxRuns: 10,
+      maxConcurrent: 2,
+      limitMessage: 'Too many sign-in requests. Please wait a minute and try again.',
+    }),
+    authController.sendMagicLink,
+  )
   // Identifies students; student routes require it, admin routes are open to this computer.
   app.use(authenticate(supabase ?? null, logger, env.AUTH_ALLOWED_PROVIDERS))
   app.use((_req, res, next) => {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 
 import {
   AuthField,
@@ -17,6 +17,7 @@ import type { AuthView } from '@/store/authStore'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const MIN_PASSWORD = 8
+const RESEND_COOLDOWN_SECONDS = 60
 
 const validateEmail = (v: string) => (!v.trim() ? 'Enter your email address.' : !EMAIL.test(v.trim()) ? 'Enter a valid email address.' : undefined)
 
@@ -45,9 +46,18 @@ function SignInForm({ onSwitch: _onSwitch }: FormProps) {
   const [formError, setFormError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
   const [loading, setLoading] = useState(false)
+  // Seconds until another link may be requested (after a send, or when the server says wait).
+  const [cooldown, setCooldown] = useState(0)
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [cooldown])
+
+  async function send(event?: FormEvent) {
+    event?.preventDefault()
+    if (loading || cooldown > 0) return
     const invalid = validateEmail(email)
     setEmailError(invalid)
     setFormError(null)
@@ -58,26 +68,33 @@ function SignInForm({ onSwitch: _onSwitch }: FormProps) {
     setLoading(false)
     if (!result.ok) {
       setFormError(result.message)
+      if (result.retryAfterSeconds) setCooldown(result.retryAfterSeconds)
     } else {
       setSent(true)
+      setCooldown(RESEND_COOLDOWN_SECONDS)
     }
   }
 
   if (sent) {
     return (
       <div className="flex flex-col gap-4">
-        <FormMessage tone="success">
-          We sent a sign-in link to <span className="font-medium">{email.trim()}</span>. Open it to access your workspace.
-        </FormMessage>
-        <PrimaryButton type="button" onClick={() => { setSent(false); setEmail('') }}>
-          Use a different email
+        {formError ? (
+          <FormMessage tone="error">{formError}</FormMessage>
+        ) : (
+          <FormMessage tone="success">
+            We sent a sign-in link to <span className="font-medium">{email.trim()}</span>. Open it to access your workspace.
+          </FormMessage>
+        )}
+        <PrimaryButton type="button" loading={loading} disabled={loading || cooldown > 0} onClick={() => void send()}>
+          {cooldown > 0 ? `Resend link in ${cooldown}s` : 'Resend link'}
         </PrimaryButton>
+        <LinkButton onClick={() => { setSent(false); setEmail(''); setFormError(null) }}>Use a different email</LinkButton>
       </div>
     )
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+    <form onSubmit={send} noValidate className="flex flex-col gap-4">
       {formError && <FormMessage tone="error">{formError}</FormMessage>}
       <AuthField
         label="Email"
@@ -92,8 +109,8 @@ function SignInForm({ onSwitch: _onSwitch }: FormProps) {
         error={emailError}
         onChange={(e) => setEmail(e.target.value)}
       />
-      <PrimaryButton loading={loading} className="mt-1">
-        Send sign-in link
+      <PrimaryButton loading={loading} disabled={loading || cooldown > 0} className="mt-1">
+        {cooldown > 0 ? `Try again in ${cooldown}s` : 'Send sign-in link'}
       </PrimaryButton>
     </form>
   )
