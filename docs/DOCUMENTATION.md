@@ -98,7 +98,6 @@ IDE/
 │   │                        services/{runners, sandbox, execution_service, process_manager, workspace}
 │   └── tests/
 ├── execution/docker/        one Dockerfile per toolchain, build scripts
-├── admin/                   separate standalone copy of the admin pages (sample data, port 5174)
 └── docs/                    this file
 ```
 
@@ -264,9 +263,6 @@ Read these before relying on anything shown there:
   results, because nothing grades candidates.
 - The database may still hold made-up values written earlier, and **Submit** still writes some (see
   section 13). The portal does not display them, apart from assessment names.
-
-`admin/` is an older standalone copy (`npm run dev:admin`, port 5174) that still runs on sample data.
-It does not have the live monitor or recorded-activity heatmaps.
 
 ### Activity heatmaps (`/admin/generate-heatmap`)
 
