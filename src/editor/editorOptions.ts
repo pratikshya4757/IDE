@@ -1,5 +1,7 @@
 import type * as Monaco from 'monaco-editor'
 
+import { CLIPBOARD_DISABLED } from '@/config/clipboard'
+
 /**
  * Base Monaco configuration.
  *
@@ -59,8 +61,12 @@ export const BASE_EDITOR_OPTIONS: Monaco.editor.IStandaloneEditorConstructionOpt
   wordWrap: 'off',
   wrappingIndent: 'same',
   multiCursorModifier: 'alt',
-  dragAndDrop: true,
-  emptySelectionClipboard: true,
+  // Clipboard and drag-and-drop (see config/clipboard.ts and clipboardGuard.ts).
+  dragAndDrop: !CLIPBOARD_DISABLED,
+  dropIntoEditor: { enabled: !CLIPBOARD_DISABLED },
+  pasteAs: { enabled: !CLIPBOARD_DISABLED },
+  emptySelectionClipboard: !CLIPBOARD_DISABLED,
+  selectionClipboard: !CLIPBOARD_DISABLED,
 
   // Motion
   smoothScrolling: true,
@@ -89,6 +95,7 @@ export const BASE_EDITOR_OPTIONS: Monaco.editor.IStandaloneEditorConstructionOpt
   inlayHints: { enabled: 'off' },
   suggest: { preview: false, showWords: false, showSnippets: false },
 
-  contextmenu: true,
+  // The editor's right-click menu can paste without a browser paste event.
+  contextmenu: !CLIPBOARD_DISABLED,
   accessibilitySupport: 'auto',
 }

@@ -4,6 +4,7 @@ _Last updated: 1 December 2026. Describes the working tree at commit `07bf7fc` p
 
 ## Contents
 
+- [Company dashboard and tests](#company-dashboard-and-tests)
 1. [Overview](#1-overview)
 2. [Architecture](#2-architecture)
 3. [Getting started](#3-getting-started)
@@ -214,6 +215,16 @@ page states that activity is recorded. `/admin` opens without sign-in.
 - A dot on a tab means unsaved changes. Leaving the page with unsaved changes asks for confirmation.
 - **Save** writes to browser storage and to the Supabase `user_files` table.
 
+### Copy and paste
+
+Copy, cut, paste and drag-and-drop are blocked everywhere in the student IDE, including the terminal
+input, and the editor's right-click menu and F1 command list are off. A short notice explains when
+something is blocked. The admin portal is not affected. To allow the clipboard again, set
+`CLIPBOARD_DISABLED` to `false` in `src/config/clipboard.ts`.
+
+This discourages copying but cannot enforce it: developer tools, browser extensions or retyping from
+another screen get around it.
+
 ### Running code
 
 Press **Run**. Output appears in the **Terminal** tab.
@@ -247,6 +258,37 @@ Press **Run**. Output appears in the **Terminal** tab.
 | Toggle bottom panel | Ctrl+J | ⌘J |
 | Toggle theme | Ctrl+Alt+T | ⌘⌥T |
 | Find (editor) | Ctrl+F | ⌘F |
+
+## Company dashboard and tests
+
+All three areas run on one frontend port (5173) as React Router paths: `/student`, `/admin` and
+`/company`.
+
+**Setting the company sign-in.** There is one account. Set it once, then restart the server:
+
+```bash
+npm --prefix server run company:password
+```
+
+This writes `COMPANY_USERNAME` and `COMPANY_PASSWORD_HASH` (scrypt) to `server/.env`. The server
+refuses every `/api/v1/company/*` data request without the session cookie, which is `HttpOnly`,
+lasts 8 hours and is cleared by a server restart. Five wrong attempts block sign-in for a minute.
+
+**Company.** Create tests with multiple-choice and coding questions, publish them, and see each
+student's score, answers and test-case outcomes under **Results**.
+
+**Student.** **Tests** in the editor's top bar lists published tests. Each student gets one attempt;
+the timer starts on **Start** and the server enforces it. Answers are saved while working, and
+**Run samples** runs the visible test cases. Correct options and hidden test cases are never sent to
+the browser, and scores are shown only to the company.
+
+**Marking.** A multiple-choice question needs exactly the correct options. Coding marks are in
+proportion to the test cases passed (output is compared ignoring trailing spaces and blank lines).
+If the execution service cannot run the code, the marks stay pending; use **Grade again**.
+
+**Limits.** Tests and attempts are stored in `server/data/company/store.json` (git-ignored), on this
+computer only. Test answers are not part of the admin heatmaps or live monitor. The editor's
+**Submit** button is separate from tests and still stores a placeholder score.
 
 ## 5. Admin portal
 
@@ -557,7 +599,7 @@ The execution service result is from 28 November; that suite was not run again.
 |---|---|
 | Frontend type check | Passes |
 | Server type check | Passes |
-| Server tests | 62 pass |
+| Server tests | 72 pass |
 | Execution service tests | **53 pass, 1 fail, 18 skipped.** The failing test reads the local `.env`, whose per-language routing it does not expect. The skipped tests need Docker, which was not running |
 
 ### Adding a language

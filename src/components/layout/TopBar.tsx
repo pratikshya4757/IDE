@@ -1,6 +1,7 @@
-import { Loader2, Moon, Play, Save, Send, SquareCode, Sun } from 'lucide-react'
+import { ClipboardList, Loader2, Moon, Play, Save, Send, SquareCode, Sun } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
-import { runActiveFile, saveActiveFile, submitActiveFile } from '@/actions/ideActions'
+import { runActiveFile, saveActiveFile, saveAllFiles, submitActiveFile } from '@/actions/ideActions'
 import { AccountControl } from '@/components/auth/UserMenu'
 import { Hint } from '@/components/common/Hint'
 import { LanguagePicker } from '@/components/layout/LanguagePicker'
@@ -20,6 +21,8 @@ export function TopBar() {
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
+        <TestsButton />
+        <Divider />
         <LanguagePicker />
         <Divider />
         <FileActions />
@@ -45,6 +48,17 @@ function ActiveFileCrumb() {
       <span className="truncate font-mono text-[11.5px] text-foreground/85">{file.name}</span>
       {dirty && <span className="text-[10px] text-muted-foreground">● unsaved</span>}
     </div>
+  )
+}
+
+/** Company tests. Open files are saved first, since the editor is left behind. */
+function TestsButton() {
+  const navigate = useNavigate()
+  return (
+    <Button variant="outline" size="sm" onClick={() => void saveAllFiles().then(() => navigate('/student/tests'))}>
+      <ClipboardList />
+      Tests
+    </Button>
   )
 }
 

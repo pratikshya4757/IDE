@@ -22,8 +22,8 @@ export function useGlobalShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat && event.key !== 'Enter') return
-      // Keys belong to an open dialog, or to the login page (where the IDE is not on screen).
-      if (document.querySelector('[role="dialog"], [data-auth-page]')) return
+      // Keys belong to an open dialog, or to a page where the IDE is not on screen.
+      if (document.querySelector('[role="dialog"], [data-auth-page], [data-no-ide-shortcuts]')) return
       for (const [id, shortcut] of ENTRIES) {
         if (matchesShortcut(event, shortcut)) {
           event.preventDefault()

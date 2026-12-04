@@ -77,6 +77,12 @@ returns candidate data, it answers only requests made from the computer it runs 
 - Editing activity is recorded and sent with each submission, for the admin heatmaps
   (`src/telemetry/`, stored in `server/data/activity/`). Candidates are told on the sign-in page.
 
+### Company dashboard
+
+`/company` (same port as `/student` and `/admin`) has its own username and password. Set them with
+`npm --prefix server run company:password`, then restart the server. See
+[Company dashboard and tests](docs/DOCUMENTATION.md#company-dashboard-and-tests).
+
 ### Running everything
 
 Prerequisites: Node 20+, Python 3.12+. For the isolated sandbox you also need Docker, with the images

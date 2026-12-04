@@ -11,10 +11,18 @@ import { DashboardView } from '@/components/admin/DashboardView'
 import { GenerateHeatmapView } from '@/components/admin/GenerateHeatmapView'
 import { LiveMonitorView } from '@/components/admin/LiveMonitorView'
 import { LoginPage } from '@/components/auth/LoginPage'
+import { CompanyApp } from '@/components/company/CompanyApp'
+import { CompanyResultView } from '@/components/company/CompanyResultView'
+import { CompanyResults } from '@/components/company/CompanyResults'
+import { CompanyTests } from '@/components/company/CompanyTests'
+import { TestEditor } from '@/components/company/TestEditor'
 import { IdeShell } from '@/components/layout/IdeShell'
+import { StudentTests } from '@/components/tests/StudentTests'
+import { TakeTest } from '@/components/tests/TakeTest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { initMonaco } from '@/editor/monacoSetup'
 import { useActivityReporter } from '@/hooks/useActivityReporter'
+import { useClipboardGuard } from '@/hooks/useClipboardGuard'
 import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { initAuth, useAuthStore } from '@/store/authStore'
@@ -59,7 +67,20 @@ function StudentRoute() {
 /** The IDE itself, sharing the student's activity with the admin live view. */
 function StudentWorkspace() {
   useActivityReporter()
-  return <IdeShell />
+  const clipboardBlocked = useClipboardGuard()
+  return (
+    <>
+      <IdeShell />
+      {clipboardBlocked && (
+        <p
+          role="status"
+          className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2 rounded-md border border-border bg-popover px-4 py-2 text-xs font-medium text-popover-foreground shadow-lg"
+        >
+          Copy and paste are disabled while coding.
+        </p>
+      )}
+    </>
+  )
 }
 
 /**
@@ -105,6 +126,8 @@ export default function App() {
           <Route element={<RequireSession fallback={<LoginPage />} />}>
             <Route path="/student/*" element={<StudentRoute />} />
             <Route path="/student" element={<StudentRoute />} />
+            <Route path="/student/tests" element={<StudentTests />} />
+            <Route path="/student/tests/:id" element={<TakeTest />} />
           </Route>
 
           {/* Admin Evaluation Portal (http://localhost:5173/admin): no sign-in, this computer only */}
@@ -119,6 +142,17 @@ export default function App() {
             <Route path="generate-heatmap" element={<GenerateHeatmapView />} />
             {/* Absolute: a relative target here would append to the unknown path and loop. */}
             <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+          </Route>
+
+          {/* Company dashboard (http://localhost:5173/company): its own username and password */}
+          <Route path="/company" element={<CompanyApp />}>
+            <Route index element={<Navigate to="tests" replace />} />
+            <Route path="tests" element={<CompanyTests />} />
+            <Route path="tests/new" element={<TestEditor />} />
+            <Route path="tests/:id" element={<TestEditor />} />
+            <Route path="results" element={<CompanyResults />} />
+            <Route path="results/:id" element={<CompanyResultView />} />
+            <Route path="*" element={<Navigate to="/company/tests" replace />} />
           </Route>
 
           {/* Default entry redirects to /student */}

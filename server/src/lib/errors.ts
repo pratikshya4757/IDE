@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'DATABASE_ERROR'
   | 'SERVICE_UNAVAILABLE'
   | 'NOT_FOUND'
+  | 'CONFLICT'
   | 'REQUEST_TIMEOUT'
   | 'PAYLOAD_TOO_LARGE'
   | 'RATE_LIMITED'

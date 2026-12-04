@@ -22,3 +22,4 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", "Write-Host '--- F
 Write-Host "`nAll 3 services have been launched in separate windows!" -ForegroundColor Green
 Write-Host "Student IDE:  http://localhost:5173/student" -ForegroundColor Cyan
 Write-Host "Admin Portal: http://localhost:5173/admin" -ForegroundColor Cyan
+Write-Host "Company:      http://localhost:5173/company" -ForegroundColor Cyan
