@@ -8,7 +8,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
+      // src/ holds only the connection points (App.tsx, services.ts, main.tsx).
       '@': path.resolve(import.meta.dirname, './src'),
+      // Each portal's website code lives in its own top-level folder.
+      '@student': path.resolve(import.meta.dirname, './Student/web'),
+      '@company': path.resolve(import.meta.dirname, './Company/web'),
+      '@admin': path.resolve(import.meta.dirname, './Admin/web'),
+      '@shared': path.resolve(import.meta.dirname, './Shared/web'),
     },
   },
   server: {

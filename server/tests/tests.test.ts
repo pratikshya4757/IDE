@@ -8,16 +8,23 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../src/app.js'
-import { loadEnv } from '../src/config/env.js'
-import { AppError } from '../src/lib/errors.js'
-import type { ExecutionClient } from '../src/services/execution/executionClient.js'
-import { sameOutput, type Grader } from '../src/services/tests/grading.js'
-import { TestStore } from '../src/services/tests/testStore.js'
-import { FileActivityStore } from '../src/services/activity/activityStore.js'
+import { loadEnv } from '../../Shared/server/config/env.js'
+import { AppError } from '../../Shared/server/lib/errors.js'
+import type { ExecutionClient } from '../../Shared/server/services/execution/executionClient.js'
+import { sameOutput, type Grader } from '../../Shared/server/services/tests/grading.js'
+import { TestStore } from '../../Shared/server/services/tests/testStore.js'
+import { FileActivityStore } from '../../Shared/server/services/activity/activityStore.js'
 
 const STUDENT = { Authorization: 'Bearer student-token' }
 
 const OTHER = { Authorization: 'Bearer other-token' }
+
+/** The admin account; company separation is covered in staff.test.ts. */
+const ADMIN = { Authorization: 'Bearer admin-token' }
+const USERS: Record<string, [string, string]> = {
+  'other-token': ['u2', 'other@example.com'],
+  'admin-token': ['a1', 'admin@example.com'],
+}
 
 /** Candidate rows the fake database returns (set per test). */
 let candidateRows: Record<string, unknown>[] = []
@@ -27,7 +34,7 @@ const supabase = {
   from: () => ({ select: () => ({ order: async () => ({ data: candidateRows, error: null }) }) }),
   auth: {
     async getUser(token: string) {
-      const [id, email] = token === 'other-token' ? ['u2', 'other@example.com'] : ['u1', 'u1@example.com']
+      const [id, email] = USERS[token] ?? ['u1', 'u1@example.com']
       return { data: { user: { id, email, app_metadata: { providers: ['email'] } } }, error: null }
     },
   },
@@ -75,7 +82,7 @@ afterEach(() => rm(directory, { recursive: true, force: true }))
 function setup() {
   let grader!: Grader
   const app = createApp({
-    env: loadEnv({ NODE_ENV: 'test' }),
+    env: loadEnv({ NODE_ENV: 'test', ADMIN_EMAILS: 'admin@example.com' }),
     logger: pino({ level: 'silent' }),
     executionClient: { execute: sandbox, runtimes: vi.fn(), ping: vi.fn(async () => true) },
     supabase,
@@ -89,18 +96,18 @@ function setup() {
 type App = ReturnType<typeof setup>['app']
 
 const create = async (app: App, questions: unknown[]) =>
-  (await request(app).post('/api/v1/admin/tests').send(draft(questions)).expect(201)).body.test.id as string
+  (await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft(questions)).expect(201)).body.test.id as string
 const verify = (app: App, id: string, body: object = {}, question = 'c1') =>
-  request(app).post(`/api/v1/admin/tests/${id}/questions/${question}/verify`).send(body)
+  request(app).post(`/api/v1/company/tests/${id}/questions/${question}/verify`).set(ADMIN).send(body)
 const publish = (app: App, id: string, published = true) =>
-  request(app).post(`/api/v1/admin/tests/${id}/publish`).send({ published })
+  request(app).post(`/api/v1/company/tests/${id}/publish`).set(ADMIN).send({ published })
 
 describe('writing questions', () => {
   it('rejects incomplete questions with a message that says where', async () => {
     const { app } = setup()
-    const noAnswer = await request(app).post('/api/v1/admin/tests').send(draft([{ ...mcq, correct: [] }])).expect(400)
+    const noAnswer = await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft([{ ...mcq, correct: [] }])).expect(400)
     expect(noAnswer.body.error.message).toBe('Question 1: Mark the correct answer.')
-    const noCases = await request(app).post('/api/v1/admin/tests').send(draft([coding({ testCases: [] })])).expect(400)
+    const noCases = await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft([coding({ testCases: [] })])).expect(400)
     expect(noCases.body.error.message).toBe('Question 1: Add at least one test case.')
   })
 
@@ -109,7 +116,7 @@ describe('writing questions', () => {
     const id = await create(app, [mcq, coding()])
     expect((await request(app).get('/api/v1/tests').set(STUDENT).expect(200)).body.tests).toEqual([])
     await request(app).post(`/api/v1/tests/${id}/start`).set(STUDENT).expect(404)
-    const { body } = await request(app).get('/api/v1/admin/tests').expect(200)
+    const { body } = await request(app).get('/api/v1/company/tests').set(ADMIN).expect(200)
     expect(body.tests[0]).toMatchObject({ published: false, codingCount: 1, unverifiedCount: 1 })
   })
 })
@@ -169,12 +176,12 @@ describe('verifying a coding question against its optimal solution', () => {
     await publish(app, id).expect(200)
 
     // Only the wording changes: still verified and open.
-    const reworded = await request(app).put(`/api/v1/admin/tests/${id}`).send(draft([coding({ prompt: 'Twice the number' })])).expect(200)
+    const reworded = await request(app).put(`/api/v1/company/tests/${id}`).set(ADMIN).send(draft([coding({ prompt: 'Twice the number' })])).expect(200)
     expect(reworded.body).toMatchObject({ withdrawn: false, states: { c1: 'verified' }, test: { published: true } })
 
     // A test case changes: back to a draft until verified again.
     const edited = coding({ testCases: [{ input: '2', expected: '5', hidden: false }] })
-    const changed = await request(app).put(`/api/v1/admin/tests/${id}`).send(draft([edited])).expect(200)
+    const changed = await request(app).put(`/api/v1/company/tests/${id}`).set(ADMIN).send(draft([edited])).expect(200)
     expect(changed.body).toMatchObject({ withdrawn: true, states: { c1: 'unverified' }, test: { published: false } })
     expect((await request(app).get('/api/v1/tests').set(STUDENT).expect(200)).body.tests).toEqual([])
   })
@@ -218,9 +225,9 @@ describe('students taking a test', () => {
     expect(sent.body).toEqual({ submitted: true })
     await grader.idle()
 
-    const { body } = await request(app).get('/api/v1/admin/test-results').expect(200)
+    const { body } = await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)
     expect(body.results[0]).toMatchObject({ score: 14, maxScore: 14, grading: 'done' })
-    const detail = await request(app).get(`/api/v1/admin/test-results/${body.results[0].id}`).expect(200)
+    const detail = await request(app).get(`/api/v1/company/test-results/${body.results[0].id}`).set(ADMIN).expect(200)
     expect(JSON.stringify(detail.body)).not.toContain('"solution"')
 
     await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers }).expect(409)
@@ -233,16 +240,16 @@ describe('students taking a test', () => {
     // `echo` is right for neither case, `double` for both: use echo to fail both.
     await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers: { c1: { language: 'python', code: 'echo' } } }).expect(200)
     await grader.idle()
-    expect((await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0]).toMatchObject({ score: 0, grading: 'done' })
+    expect((await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0]).toMatchObject({ score: 0, grading: 'done' })
 
     sandbox.mockRejectedValueOnce(new AppError(503, 'EXECUTION_SERVICE_UNAVAILABLE', 'down'))
-    const attemptId = (await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0].id
-    await request(app).post(`/api/v1/admin/test-results/${attemptId}/regrade`).expect(200)
+    const attemptId = (await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0].id
+    await request(app).post(`/api/v1/company/test-results/${attemptId}/regrade`).set(ADMIN).expect(200)
     await grader.idle()
-    expect((await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0]).toMatchObject({ grading: 'pending' })
-    await request(app).post(`/api/v1/admin/test-results/${attemptId}/regrade`).expect(200)
+    expect((await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0]).toMatchObject({ grading: 'pending' })
+    await request(app).post(`/api/v1/company/test-results/${attemptId}/regrade`).set(ADMIN).expect(200)
     await grader.idle()
-    expect((await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0]).toMatchObject({ grading: 'done' })
+    expect((await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0]).toMatchObject({ grading: 'done' })
   })
 
   it('lets the admin hide and delete tests, keeping the results', async () => {
@@ -253,8 +260,8 @@ describe('students taking a test', () => {
     await grader.idle()
     await publish(app, id, false).expect(200)
     expect((await request(app).get('/api/v1/tests').set(STUDENT).expect(200)).body.tests[0].state).toBe('submitted')
-    await request(app).delete(`/api/v1/admin/tests/${id}`).expect(200)
-    expect((await request(app).get('/api/v1/admin/test-results').expect(200)).body.results).toHaveLength(1)
+    await request(app).delete(`/api/v1/company/tests/${id}`).set(ADMIN).expect(200)
+    expect((await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results).toHaveLength(1)
   })
 
   it('marks only the answers saved in time once the deadline has passed', async () => {
@@ -267,9 +274,9 @@ describe('students taking a test', () => {
     vi.setSystemTime(Date.now() + 31 * 60_000)
     try {
       await request(app).put(`/api/v1/tests/${id}/answers`).set(STUDENT).send({ answers }).expect(409)
-      await request(app).get('/api/v1/admin/test-results').expect(200)
+      await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)
       await grader.idle()
-      expect((await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0]).toMatchObject({ score: 4, grading: 'done' })
+      expect((await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0]).toMatchObject({ score: 4, grading: 'done' })
     } finally {
       vi.useRealTimers()
     }
@@ -283,7 +290,7 @@ describe('students taking a test', () => {
 
 describe('assigning a test to candidates', () => {
   async function openTest(app: App, assignedEmails?: string[]) {
-    const id = (await request(app).post('/api/v1/admin/tests').send(draft([mcq], assignedEmails)).expect(201)).body.test.id
+    const id = (await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft([mcq], assignedEmails)).expect(201)).body.test.id
     await publish(app, id).expect(200)
     return id as string
   }
@@ -311,15 +318,15 @@ describe('assigning a test to candidates', () => {
   it('normalizes the list and reports it to the admin', async () => {
     const { app } = setup()
     const id = await openTest(app, ['B@x.io', 'b@x.io', 'a@x.io'])
-    const detail = await request(app).get(`/api/v1/admin/tests/${id}`).expect(200)
+    const detail = await request(app).get(`/api/v1/company/tests/${id}`).set(ADMIN).expect(200)
     expect(detail.body.test.assignedEmails).toEqual(['b@x.io', 'a@x.io'])
-    const list = await request(app).get('/api/v1/admin/tests').expect(200)
+    const list = await request(app).get('/api/v1/company/tests').set(ADMIN).expect(200)
     expect(list.body.tests[0].assignedCount).toBe(2)
   })
 
   it('rejects invalid email addresses', async () => {
     const { app } = setup()
-    const res = await request(app).post('/api/v1/admin/tests').send(draft([mcq], ['not-an-email'])).expect(400)
+    const res = await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft([mcq], ['not-an-email'])).expect(400)
     expect(res.body.error.message).toContain('valid email')
   })
 
@@ -327,7 +334,7 @@ describe('assigning a test to candidates', () => {
     const { app } = setup()
     const id = await openTest(app, ['u1@example.com'])
     await request(app).post(`/api/v1/tests/${id}/start`).set(STUDENT).expect(200)
-    await request(app).put(`/api/v1/admin/tests/${id}`).send(draft([mcq], ['other@example.com'])).expect(200)
+    await request(app).put(`/api/v1/company/tests/${id}`).set(ADMIN).send(draft([mcq], ['other@example.com'])).expect(200)
     expect(await listed(app, STUDENT)).toEqual([id])
     await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers: {} }).expect(200)
   })
@@ -350,7 +357,7 @@ describe('test activity reaches the admin', () => {
     await publish(app, id).expect(200)
     return id
   }
-  const candidates = async (app: App) => (await request(app).get('/api/v1/admin/candidates').expect(200)).body.candidates
+  const candidates = async (app: App) => (await request(app).get('/api/v1/admin/candidates').set(ADMIN).expect(200)).body.candidates
 
   it('logs everything the student does, merging repeated saves of one question', async () => {
     const { app, grader } = setup()
@@ -369,8 +376,8 @@ describe('test activity reaches the admin', () => {
     await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers }).expect(200)
     await grader.idle()
 
-    const attemptId = (await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0].id
-    const { events } = (await request(app).get(`/api/v1/admin/test-results/${attemptId}`).expect(200)).body.result
+    const attemptId = (await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0].id
+    const { events } = (await request(app).get(`/api/v1/company/test-results/${attemptId}`).set(ADMIN).expect(200)).body.result
     expect(events.map((e: { type: string }) => e.type)).toEqual(['started', 'answered', 'ran', 'answered', 'submitted', 'graded'])
     expect(events[1].detail).toBe('Question 1 (multiple choice): chose "a", "c"')
     expect(events[2].detail).toBe('Question 2 (coding): ran python code, 1 of 1 sample cases passed')
@@ -390,8 +397,8 @@ describe('test activity reaches the admin', () => {
       vi.useRealTimers()
     }
     await grader.idle()
-    const attemptId = (await request(app).get('/api/v1/admin/test-results').expect(200)).body.results[0].id
-    const { events } = (await request(app).get(`/api/v1/admin/test-results/${attemptId}`).expect(200)).body.result
+    const attemptId = (await request(app).get('/api/v1/company/test-results').set(ADMIN).expect(200)).body.results[0].id
+    const { events } = (await request(app).get(`/api/v1/company/test-results/${attemptId}`).set(ADMIN).expect(200)).body.result
     expect(events.map((e: { type: string }) => e.type)).toContain('auto_submitted')
   })
 
@@ -460,12 +467,12 @@ describe('heatmaps for test coding answers', () => {
     await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers, activity: { c1: activity } }).expect(200)
     await grader.idle()
 
-    const [candidate] = (await request(app).get('/api/v1/admin/candidates').expect(200)).body.candidates
+    const [candidate] = (await request(app).get('/api/v1/admin/candidates').set(ADMIN).expect(200)).body.candidates
     expect(candidate.questions).toHaveLength(1)
     const [answer] = candidate.questions
     expect(answer).toMatchObject({ title: 'Quiz · Q2', language: 'python', code: 'double', hasActivity: true })
     expect(answer.id).toMatch(/^test-[0-9a-f]{40}$/)
-    const stored = await request(app).get(`/api/v1/admin/submissions/${answer.id}/activity`).expect(200)
+    const stored = await request(app).get(`/api/v1/admin/submissions/${answer.id}/activity`).set(ADMIN).expect(200)
     expect(stored.body.activity.activeSeconds).toBe(42)
   })
 
@@ -482,7 +489,7 @@ describe('heatmaps for test coding answers', () => {
 describe('live updates to the admin', () => {
   it('pushes a test event to the admin stream when a student saves an answer', async () => {
     const { app } = setup()
-    const id = (await request(app).post('/api/v1/admin/tests').send(draft([mcq])).expect(201)).body.test.id
+    const id = (await request(app).post('/api/v1/company/tests').set(ADMIN).send(draft([mcq])).expect(201)).body.test.id
     await publish(app, id).expect(200)
     await request(app).post(`/api/v1/tests/${id}/start`).set(STUDENT).expect(200)
 
@@ -491,7 +498,7 @@ describe('live updates to the admin', () => {
     const { port } = server.address() as { port: number }
     const abort = new AbortController()
     try {
-      const stream = await fetch(`http://127.0.0.1:${port}/api/v1/admin/live`, { signal: abort.signal })
+      const stream = await fetch(`http://127.0.0.1:${port}/api/v1/admin/live`, { signal: abort.signal, headers: ADMIN })
       const reader = stream.body!.getReader()
       const decoder = new TextDecoder()
       let text = ''

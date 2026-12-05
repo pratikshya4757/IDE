@@ -8,9 +8,9 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../src/app.js'
-import { loadEnv } from '../src/config/env.js'
-import { FileActivityStore } from '../src/services/activity/activityStore.js'
-import type { ExecutionClient } from '../src/services/execution/executionClient.js'
+import { loadEnv } from '../../Shared/server/config/env.js'
+import { FileActivityStore } from '../../Shared/server/services/activity/activityStore.js'
+import type { ExecutionClient } from '../../Shared/server/services/execution/executionClient.js'
 
 const executionClient: ExecutionClient = { execute: vi.fn(), runtimes: vi.fn(), ping: vi.fn(async () => true) }
 const STUDENT = { Authorization: 'Bearer student-token' }
@@ -69,7 +69,7 @@ afterEach(() => rm(directory, { recursive: true, force: true }))
 function setup() {
   const inserted: Record<string, unknown>[] = []
   const app = createApp({
-    env: loadEnv({ NODE_ENV: 'test' }),
+    env: loadEnv({ NODE_ENV: 'test', ADMIN_EMAILS: 'u1@example.com' }),
     logger: pino({ level: 'silent' }),
     executionClient,
     supabase: fakeSupabase(inserted),
@@ -85,7 +85,7 @@ describe('recorded activity', () => {
     expect(res.body.activityRecorded).toBe(true)
     expect(inserted[0]).toMatchObject({ keystrokes_count: 24, time_spent_secs: 70 })
 
-    const stored = await request(app).get('/api/v1/admin/submissions/sub-1/activity').expect(200)
+    const stored = await request(app).get('/api/v1/admin/submissions/sub-1/activity').set({ Authorization: 'Bearer t' }).expect(200)
     expect(stored.body.activity).toEqual(activity)
   })
 
@@ -99,7 +99,7 @@ describe('recorded activity', () => {
     const res = await request(app).post('/api/v1/submissions').set(STUDENT).send({ ...submission, activity: value }).expect(200)
     expect(res.body.activityRecorded).toBe(false)
     expect(inserted[0]).toMatchObject({ keystrokes_count: 0, time_spent_secs: 0 })
-    await request(app).get('/api/v1/admin/submissions/sub-1/activity').expect(404)
+    await request(app).get('/api/v1/admin/submissions/sub-1/activity').set({ Authorization: 'Bearer t' }).expect(404)
   })
 
   it('accepts activity larger than the ordinary request limit', async () => {
@@ -114,6 +114,6 @@ describe('recorded activity', () => {
   })
 
   it.each(['..%2F..%2F.env', 'a.b', 'x'.repeat(65)])('rejects the id %s', async (id) => {
-    await request(setup().app).get(`/api/v1/admin/submissions/${id}/activity`).expect(404)
+    await request(setup().app).get(`/api/v1/admin/submissions/${id}/activity`).set({ Authorization: 'Bearer t' }).expect(404)
   })
 })

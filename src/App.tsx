@@ -1,148 +1,85 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
-
-import { refreshExecutionStatus } from '@/actions/ideActions'
-import { bootstrapWorkspace } from '@/actions/workspaceActions'
-import { ProfilePage } from '@/components/account/ProfilePage'
-import { SettingsPage } from '@/components/account/SettingsPage'
-import { AdminPanel } from '@/components/admin/AdminPanel'
-import { AdminTestsView } from '@/components/admin/AdminTestsView'
-import { TestEditor } from '@/components/admin/TestEditor'
-import { CandidateDetailsView } from '@/components/admin/CandidateDetailsView'
-import { CandidatesView } from '@/components/admin/CandidatesView'
-import { CodingAnswersView } from '@/components/admin/CodingAnswersView'
-import { DashboardView } from '@/components/admin/DashboardView'
-import { GenerateHeatmapView } from '@/components/admin/GenerateHeatmapView'
-import { LiveMonitorView } from '@/components/admin/LiveMonitorView'
-import { LoginPage } from '@/components/auth/LoginPage'
-import { IdeShell } from '@/components/layout/IdeShell'
-import { ResultDetailView } from '@/components/tests/ResultDetailView'
-import { ResultsList } from '@/components/tests/ResultsList'
-import { StudentTests } from '@/components/tests/StudentTests'
-import { TakeTest } from '@/components/tests/TakeTest'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { initMonaco } from '@/editor/monacoSetup'
-import { useActivityReporter } from '@/hooks/useActivityReporter'
-import { useClipboardGuard } from '@/hooks/useClipboardGuard'
-import { useGlobalShortcuts } from '@/hooks/useGlobalShortcuts'
-import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
-import { initAuth, useAuthStore } from '@/store/authStore'
-import { useLiveStore } from '@/store/liveStore'
-import { services } from '@/services'
-import { useUiStore } from '@/store/uiStore'
-
-let bootPromise: Promise<unknown> | null = null
-/** Idempotent (StrictMode runs effects twice in development). */
-const boot = () => (bootPromise ??= Promise.all([initMonaco(), bootstrapWorkspace()]))
-
-type BootState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string }
-
-/** The editor (Monaco + saved files) is only needed on /student; the other portals must not wait for it. */
-function StudentRoute() {
-  const [state, setState] = useState<BootState>({ status: 'loading' })
-
-  useEffect(() => {
-    let cancelled = false
-    boot().then(
-      () => !cancelled && setState({ status: 'ready' }),
-      (error: unknown) =>
-        !cancelled && setState({ status: 'error', message: error instanceof Error ? error.message : String(error) }),
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  if (state.status === 'loading') return <div className="h-full bg-background" aria-busy="true" />
-  if (state.status === 'error') {
-    return (
-      <div className="flex h-full items-center justify-center bg-background p-6 text-sm">
-        <div className="max-w-md">
-          <p className="font-medium text-destructive">The editor failed to start.</p>
-          <p className="mt-2 font-mono text-xs text-muted-foreground">{state.message}</p>
-        </div>
-      </div>
-    )
-  }
-  return <StudentWorkspace />
-}
-
-const listAllResults = () => services.testAdmin.listResults()
-const getAnyResult = (id: string) => services.testAdmin.getResult(id)
-const regradeResult = (id: string) => services.testAdmin.regrade(id)
-
-function AdminResults() {
-  const testActivity = useLiveStore((s) => s.testActivity)
-  return (
-    <div className="mx-auto max-w-4xl space-y-4 p-6">
-      <ResultsList basePath="/admin/test-results" load={listAllResults} refreshKey={testActivity} />
-    </div>
-  )
-}
-
-function AdminResultDetail() {
-  const testActivity = useLiveStore((s) => s.testActivity)
-  return (
-    <div className="mx-auto max-w-4xl space-y-4 p-6">
-      <ResultDetailView
-        basePath="/admin/test-results"
-        load={getAnyResult}
-        regrade={regradeResult}
-        refreshKey={testActivity}
-      />
-    </div>
-  )
-}
-
-/** The IDE itself, sharing the student's activity with the admin live view. */
-function StudentWorkspace() {
-  useActivityReporter()
-  const clipboardBlocked = useClipboardGuard()
-  return (
-    <>
-      <IdeShell />
-      {clipboardBlocked && (
-        <p
-          role="status"
-          className="pointer-events-none fixed bottom-10 left-1/2 z-50 -translate-x-1/2 rounded-md border border-border bg-popover px-4 py-2 text-xs font-medium text-popover-foreground shadow-lg"
-        >
-          Copy and paste are disabled while coding.
-        </p>
-      )}
-    </>
-  )
-}
-
 /**
- * Entry gate for the student IDE: there is no guest access. While the stored
- * session loads nothing is shown; without a session the visitor gets the sign-in page in place.
+ * ============================================================================
+ * CONNECTION POINT #1 · Every address in the website, and which portal shows it
+ * ============================================================================
+ *
+ * (Connection point #2 is services.ts, which connects the portals' API calls.)
+ *
+ * The website has three portals, each in its own folder:
+ *
+ *   /student  →  Student/web/   coding workspace, taking tests, account
+ *   /company  →  Company/web/   writing tests, inviting students, results
+ *   /admin    →  Admin/web/     every student: dashboard, live, heatmaps
+ *
+ *   Shared/web/  holds what two or more portals use (sign-in, buttons, types…)
+ *
+ * How the portals connect:
+ *   company writes a test  →  student sees it under Tests and submits it
+ *   student submits        →  company and admin see the score in Test Results
+ *   student types and runs →  admin sees it live (Live Monitor) and in heatmaps
+ *   admin                  →  also opens the company's test pages inside /admin
+ *
+ * Who may open what (checked here for the UI, and again by the server):
+ *   /student → anyone signed in
+ *   /company → company and admin accounts
+ *   /admin   → admin accounts only
  */
-function RequireSession({ fallback }: { fallback: ReactNode }) {
-  const session = useAuthStore((s) => s.session)
-  const loading = useAuthStore((s) => s.loading)
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
-  if (loading) return <div className="h-full bg-background" aria-busy="true" />
-  if (!session) return <>{fallback}</>
-  return <Outlet />
-}
+// ---- Student portal --------------------------------------------------------
+import { ProfilePage } from '@student/account/ProfilePage'
+import { SettingsPage } from '@student/account/SettingsPage'
+import { useGlobalShortcuts } from '@student/hooks/useGlobalShortcuts'
+import { useUnsavedChangesGuard } from '@student/hooks/useUnsavedChangesGuard'
+import { refreshExecutionStatus } from '@student/ide/actions/ideActions'
+import { StudentWorkspacePage } from '@student/StudentWorkspacePage'
+import { StudentTests } from '@student/tests/StudentTests'
+import { TakeTest } from '@student/tests/TakeTest'
+// ---- Company portal --------------------------------------------------------
+import { CompanyPanel } from '@company/layout/CompanyPanel'
+import { ResultDetailPage, ResultsPage } from '@company/results/ResultsPages'
+import { TestEditor } from '@company/tests/TestEditor'
+import { TestsView } from '@company/tests/TestsView'
+// ---- Admin portal ----------------------------------------------------------
+import { AdminPanel } from '@admin/layout/AdminPanel'
+import { CandidateDetailsView } from '@admin/pages/CandidateDetailsView'
+import { CandidatesView } from '@admin/pages/CandidatesView'
+import { CodingAnswersView } from '@admin/pages/CodingAnswersView'
+import { DashboardView } from '@admin/pages/DashboardView'
+import { GenerateHeatmapView } from '@admin/pages/GenerateHeatmapView'
+import { LiveMonitorView } from '@admin/pages/LiveMonitorView'
+import { AdminResultDetailPage, AdminResultsPage } from '@admin/pages/TestResultsPages'
+// ---- Shared ----------------------------------------------------------------
+import { LoginPage } from '@shared/auth/LoginPage'
+import { RequireSession, StaffGate } from '@shared/auth/StaffGate'
+import { initAuth, useAuthStore } from '@shared/store/authStore'
+import { useUiStore } from '@shared/store/uiStore'
+import { TooltipProvider } from '@shared/ui/tooltip'
 
 export default function App() {
   const theme = useUiStore((s) => s.theme)
   const session = useAuthStore((s) => s.session)
 
+  /* Keyboard shortcuts (Save, Run, panels…) and the "unsaved changes" warning
+   * when closing the tab. They belong to the student IDE but listen on the
+   * whole window, so they are set up once here. */
   useGlobalShortcuts()
   useUnsavedChangesGuard()
 
-  // Keep the application theme (CSS tokens) in sync; the Monaco theme follows via props.
+  /* Light/dark theme: the CSS colors switch on the `dark` class of <html>.
+   * The Monaco editor follows the same setting through its own props. */
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark')
   }, [theme])
 
+  /* Reads the stored sign-in session and starts listening for sign-in/out. */
   useEffect(() => {
     initAuth()
   }, [])
 
-  // The execution API requires a signed-in user, so ask for its status once we have one.
+  /* Running code needs a signed-in user, so the sandbox status (shown in the
+   * IDE status bar) is asked for once someone is signed in. */
   const userId = session?.user.id
   useEffect(() => {
     if (userId) void refreshExecutionStatus()
@@ -152,36 +89,78 @@ export default function App() {
     <TooltipProvider>
       <BrowserRouter>
         <Routes>
-          {/* Student IDE (http://localhost:5173/student): sign-in required */}
+          {/* =============================================================
+              STUDENT PORTAL  ·  http://localhost:5173/student
+              Gate: signed in (any account).
+              ============================================================= */}
           <Route element={<RequireSession fallback={<LoginPage />} />}>
             <Route path="/student/tests" element={<StudentTests />} />
             <Route path="/student/tests/:id" element={<TakeTest />} />
             <Route path="/student/profile" element={<ProfilePage />} />
             <Route path="/student/settings" element={<SettingsPage />} />
-            <Route path="/student/*" element={<StudentRoute />} />
-            <Route path="/student" element={<StudentRoute />} />
+            <Route path="/student/*" element={<StudentWorkspacePage />} />
+            <Route path="/student" element={<StudentWorkspacePage />} />
           </Route>
 
-          {/* Admin Evaluation Portal (http://localhost:5173/admin): no sign-in, this computer only */}
-          <Route path="/admin" element={<AdminPanel />}>
-            <Route index element={<Navigate to="dashboard" replace />} />
-            <Route path="dashboard" element={<DashboardView />} />
-            <Route path="live" element={<LiveMonitorView />} />
-            <Route path="candidates" element={<CandidatesView />} />
-            <Route path="candidates/:id" element={<CandidateDetailsView />} />
-            <Route path="candidate-details" element={<CandidateDetailsView />} />
-            <Route path="coding-answers" element={<CodingAnswersView />} />
-            <Route path="generate-heatmap" element={<GenerateHeatmapView />} />
-            <Route path="tests" element={<AdminTestsView />} />
-            <Route path="tests/new" element={<TestEditor />} />
-            <Route path="tests/:id" element={<TestEditor />} />
-            <Route path="test-results" element={<AdminResults />} />
-            <Route path="test-results/:id" element={<AdminResultDetail />} />
-            {/* Absolute: a relative target here would append to the unknown path and loop. */}
-            <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+          {/* =============================================================
+              COMPANY PORTAL  ·  http://localhost:5173/company
+              Gates: signed in, then role "company" or "admin".
+              A company sees only the tests it wrote and their results.
+              ============================================================= */}
+          <Route element={<RequireSession fallback={<LoginPage />} />}>
+            <Route
+              path="/company"
+              element={
+                <StaffGate allow={['company', 'admin']} elsewhere="/student">
+                  <CompanyPanel />
+                </StaffGate>
+              }
+            >
+              <Route index element={<Navigate to="tests" replace />} />
+              <Route path="tests" element={<TestsView />} />
+              <Route path="tests/new" element={<TestEditor />} />
+              <Route path="tests/:id" element={<TestEditor />} />
+              <Route path="test-results" element={<ResultsPage />} />
+              <Route path="test-results/:id" element={<ResultDetailPage />} />
+              <Route path="*" element={<Navigate to="/company/tests" replace />} />
+            </Route>
           </Route>
 
-          {/* Default entry redirects to /student */}
+          {/* =============================================================
+              ADMIN PORTAL  ·  http://localhost:5173/admin
+              Gates: signed in, then role "admin".
+              A company account that opens /admin is sent to /company.
+              ============================================================= */}
+          <Route element={<RequireSession fallback={<LoginPage />} />}>
+            <Route
+              path="/admin"
+              element={
+                <StaffGate allow={['admin']} elsewhere="/company">
+                  <AdminPanel />
+                </StaffGate>
+              }
+            >
+              <Route index element={<Navigate to="dashboard" replace />} />
+              {/* Pages about every student */}
+              <Route path="dashboard" element={<DashboardView />} />
+              <Route path="live" element={<LiveMonitorView />} />
+              <Route path="candidates" element={<CandidatesView />} />
+              <Route path="candidates/:id" element={<CandidateDetailsView />} />
+              <Route path="candidate-details" element={<CandidateDetailsView />} />
+              <Route path="coding-answers" element={<CodingAnswersView />} />
+              <Route path="generate-heatmap" element={<GenerateHeatmapView />} />
+              {/* The company's test pages, reused inside the admin layout (every company's tests) */}
+              <Route path="tests" element={<TestsView />} />
+              <Route path="tests/new" element={<TestEditor />} />
+              <Route path="tests/:id" element={<TestEditor />} />
+              <Route path="test-results" element={<AdminResultsPage />} />
+              <Route path="test-results/:id" element={<AdminResultDetailPage />} />
+              {/* Absolute: a relative target here would append to the unknown path and loop. */}
+              <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+            </Route>
+          </Route>
+
+          {/* Anything else opens the student workspace. */}
           <Route path="/" element={<Navigate to="/student" replace />} />
           <Route path="*" element={<Navigate to="/student" replace />} />
         </Routes>

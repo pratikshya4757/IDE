@@ -24,8 +24,12 @@
 
     /* Path alias */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@student/*": ["./Student/web/*"],
+      "@company/*": ["./Company/web/*"],
+      "@admin/*": ["./Admin/web/*"],
+      "@shared/*": ["./Shared/web/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "Student/web", "Company/web", "Admin/web", "Shared/web"]
 }

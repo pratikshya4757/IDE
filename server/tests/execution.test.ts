@@ -4,9 +4,9 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../src/app.js'
-import { loadEnv } from '../src/config/env.js'
-import { isLocalRequest } from '../src/middleware/localOnly.js'
-import { createExecutionClient } from '../src/services/execution/executionClient.js'
+import { loadEnv } from '../../Shared/server/config/env.js'
+import { isLocalRequest } from '../../Shared/server/middleware/localOnly.js'
+import { createExecutionClient } from '../../Shared/server/services/execution/executionClient.js'
 
 const logger = pino({ level: 'silent' })
 

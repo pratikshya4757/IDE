@@ -7,9 +7,9 @@ import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../src/app.js'
-import { loadEnv } from '../src/config/env.js'
-import type { ExecutionClient } from '../src/services/execution/executionClient.js'
-import { LiveHub, OFFLINE_AFTER_MS, type LiveEvent } from '../src/services/live/liveHub.js'
+import { loadEnv } from '../../Shared/server/config/env.js'
+import type { ExecutionClient } from '../../Shared/server/services/execution/executionClient.js'
+import { LiveHub, OFFLINE_AFTER_MS, type LiveEvent } from '../../Shared/server/services/live/liveHub.js'
 
 const logger = pino({ level: 'silent' })
 const ALICE = 'alice'
@@ -46,7 +46,7 @@ function makeApp() {
     runtimes: vi.fn(),
     ping: vi.fn(async () => true),
   }
-  return createApp({ env: loadEnv({ NODE_ENV: 'test' }), logger, executionClient, supabase })
+  return createApp({ env: loadEnv({ NODE_ENV: 'test', ADMIN_EMAILS: 'admin@example.com' }), logger, executionClient, supabase })
 }
 
 const report = { fileName: 'main.py', language: 'python', code: 'print(1)' }
@@ -62,7 +62,7 @@ afterEach(() => {
 async function openStream(app: ReturnType<typeof makeApp>) {
   server = createServer(app).listen(0)
   const port = (server.address() as AddressInfo).port
-  const response = await fetch(`http://127.0.0.1:${port}/api/v1/admin/live`)
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/admin/live`, { headers: as('admin') })
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toContain('text/event-stream')
 

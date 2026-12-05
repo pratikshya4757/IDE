@@ -4,8 +4,8 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createApp } from '../src/app.js'
-import { loadEnv } from '../src/config/env.js'
-import type { ExecutionClient } from '../src/services/execution/executionClient.js'
+import { loadEnv } from '../../Shared/server/config/env.js'
+import type { ExecutionClient } from '../../Shared/server/services/execution/executionClient.js'
 
 const executionClient: ExecutionClient = { execute: vi.fn(), runtimes: vi.fn(), ping: vi.fn(async () => true) }
 
@@ -13,9 +13,12 @@ const executionClient: ExecutionClient = { execute: vi.fn(), runtimes: vi.fn(), 
 async function candidatesFor(rows: unknown[]) {
   const supabase = {
     from: () => ({ select: () => ({ order: async () => ({ data: rows, error: null }) }) }),
+    auth: {
+      getUser: async () => ({ data: { user: { id: 'a1', email: 'admin@example.com', app_metadata: { providers: ['email'] } } }, error: null }),
+    },
   } as unknown as SupabaseClient
-  const app = createApp({ env: loadEnv({ NODE_ENV: 'test' }), logger: pino({ level: 'silent' }), executionClient, supabase, activityStore: { save: async () => undefined, load: async () => null, has: (id) => id === 'new' } })
-  const res = await request(app).get('/api/v1/admin/candidates').expect(200)
+  const app = createApp({ env: loadEnv({ NODE_ENV: 'test', ADMIN_EMAILS: 'admin@example.com' }), logger: pino({ level: 'silent' }), executionClient, supabase, activityStore: { save: async () => undefined, load: async () => null, has: (id) => id === 'new' } })
+  const res = await request(app).get('/api/v1/admin/candidates').set({ Authorization: 'Bearer admin-token' }).expect(200)
   return res.body.candidates
 }
 
