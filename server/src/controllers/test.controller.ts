@@ -3,14 +3,16 @@ import { randomUUID } from 'node:crypto'
 import type { Request, Response } from 'express'
 
 import { AppError } from '../lib/errors.js'
-import type { CompanyStore } from '../services/company/companyStore.js'
-import { GRACE_MS, sameOutput, type Grader } from '../services/company/grading.js'
+import type { TestStore } from '../services/tests/testStore.js'
+import { isAssignedTo } from '../services/tests/access.js'
+import { changedQuestions, describeAnswer, logEvent, questionLabel } from '../services/tests/attemptLog.js'
+import { GRACE_MS, sameOutput, type Grader } from '../services/tests/grading.js'
 import type { ExecutionService } from '../services/execution/executionService.js'
-import { answersSchema, type Answer, type Attempt, type Question } from '../types/company.js'
-import { maxScore } from './company.controller.js'
+import { answersSchema, type Answer, type Attempt, type AttemptQuestion } from '../types/tests.js'
+import { maxScore } from './adminTests.controller.js'
 
 /** What a student is allowed to see: no correct options and no hidden test cases. */
-function forStudent(question: Question) {
+function forStudent(question: AttemptQuestion) {
   const { id, type, prompt, marks } = question
   if (question.type === 'mcq') {
     return { id, type, prompt, marks, options: question.options, multiple: question.correct.length > 1 }
@@ -21,10 +23,12 @@ function forStudent(question: Question) {
 
 /** Students taking tests. Scores are never returned here; only the company sees them. */
 export function createTestController(
-  store: CompanyStore,
+  store: TestStore,
   grader: Grader,
   execution: ExecutionService,
   limits: { maxCodeBytes: number },
+  /** Told after every recorded student action, so the admin portal can update live. */
+  onActivity: (attempt: Attempt) => void = () => undefined,
 ) {
   const schema = answersSchema(limits.maxCodeBytes)
 
@@ -54,9 +58,19 @@ export function createTestController(
       const answer = parsed.data[question.id]
       if (answer) answers[question.id] = answer
     }
+    const changed = changedQuestions(attempt.questions, attempt.answers, answers)
     store.update(() => {
       attempt.answers = answers
+      for (const id of changed) {
+        const question = attempt.questions.find((q) => q.id === id)!
+        logEvent(attempt, {
+          type: 'answered',
+          questionId: id,
+          detail: `${questionLabel(attempt, id)}: ${describeAnswer(question, answers[id])}`,
+        })
+      }
     })
+    if (changed.length > 0) onActivity(attempt)
   }
 
   const view = (attempt: Attempt) => ({
@@ -76,7 +90,8 @@ export function createTestController(
       const mine = attempts.filter((a) => a.student.id === req.user!.id)
       res.json({
         tests: tests
-          .filter((t) => t.published || mine.some((a) => a.testId === t.id))
+          // An attempt already started stays visible even if the assignment later changes.
+          .filter((t) => (t.published && isAssignedTo(t, req.user!.email)) || mine.some((a) => a.testId === t.id))
           .map((t) => {
             const attempt = mine.find((a) => a.testId === t.id)
             return {
@@ -96,7 +111,10 @@ export function createTestController(
       grader.closeExpired()
       let attempt = attemptOf(req)
       if (!attempt) {
-        const test = store.read().tests.find((t) => t.id === req.params.id && t.published)
+        // Not assigned looks the same as not open, so a test's existence is not revealed.
+        const test = store
+          .read()
+          .tests.find((t) => t.id === req.params.id && t.published && isAssignedTo(t, req.user!.email))
         if (!test) throw new AppError(404, 'NOT_FOUND', 'That test is not open.')
         const user = req.user!
         const name = (user.user_metadata?.full_name ?? user.user_metadata?.name) as string | undefined
@@ -106,7 +124,12 @@ export function createTestController(
           testId: test.id,
           testTitle: test.title,
           durationMinutes: test.durationMinutes,
-          questions: structuredClone(test.questions),
+          // The solution stays with the admin; an attempt never holds it.
+          questions: structuredClone(test.questions).map((q) => {
+            if (q.type !== 'coding') return q
+            const { solution: _solution, ...rest } = q
+            return rest
+          }),
           student: { id: user.id, email: user.email ?? '', name: name || user.email?.split('@')[0] || 'Student' },
           startedAt: new Date(now).toISOString(),
           deadline: new Date(now + test.durationMinutes * 60_000).toISOString(),
@@ -115,8 +138,10 @@ export function createTestController(
           grading: 'not_submitted',
           results: [],
         }
+        logEvent(created, { type: 'started', detail: `Started the test (${test.durationMinutes} minutes)` })
         store.update((data) => data.attempts.push(created))
         attempt = created
+        onActivity(created)
       }
       res.json({ attempt: view(attempt) })
     },
@@ -152,6 +177,15 @@ export function createTestController(
         })
         if (result.status === 'compile_error') break
       }
+      const passed = cases.filter((c) => c.passed).length
+      store.update(() =>
+        logEvent(attempt, {
+          type: 'ran',
+          questionId: question.id,
+          detail: `${questionLabel(attempt, question.id)}: ran ${allowed} code, ${passed} of ${cases.length} sample cases passed`,
+        }),
+      )
+      onActivity(attempt)
       res.json({ cases })
     },
 

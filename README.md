@@ -77,11 +77,12 @@ returns candidate data, it answers only requests made from the computer it runs 
 - Editing activity is recorded and sent with each submission, for the admin heatmaps
   (`src/telemetry/`, stored in `server/data/activity/`). Candidates are told on the sign-in page.
 
-### Company dashboard
+### Tests for students
 
-`/company` (same port as `/student` and `/admin`) has its own username and password. Set them with
-`npm --prefix server run company:password`, then restart the server. See
-[Company dashboard and tests](docs/DOCUMENTATION.md#company-dashboard-and-tests).
+The admin writes MCQ and coding tests at `/admin/tests`. A coding question needs an optimal solution that
+passes its test cases before the test can be opened. Students take open tests at `/student/tests`; the
+server grades them and scores appear under `/admin/test-results`. Data: `server/data/tests/`. See
+`docs/DOCUMENTATION.md` ("Tests").
 
 ### Running everything
 

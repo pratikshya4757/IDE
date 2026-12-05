@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { LogOut, Settings, User } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+
+import { saveAllFiles } from '@/actions/ideActions'
 
 import {
   DropdownMenu,
@@ -24,6 +27,10 @@ const ITEM = 'gap-2.5 rounded-[6px] px-2.5 py-2 text-[13px] text-auth-ink focus:
 
 function UserMenu({ profile }: { profile: UserProfile }) {
   const [signingOut, setSigningOut] = useState(false)
+  const navigate = useNavigate()
+
+  // Open files are saved first, since the editor is left behind (as the Tests button does).
+  const open = (path: string) => void saveAllFiles().then(() => navigate(path))
 
   async function signOut() {
     setSigningOut(true)
@@ -58,15 +65,13 @@ function UserMenu({ profile }: { profile: UserProfile }) {
           </div>
         </div>
         <DropdownMenuSeparator className="mx-0 bg-auth-line" />
-        <DropdownMenuItem disabled className={ITEM}>
+        <DropdownMenuItem className={ITEM} onSelect={() => open('/student/profile')}>
           <User />
           Profile
-          <Soon />
         </DropdownMenuItem>
-        <DropdownMenuItem disabled className={ITEM}>
+        <DropdownMenuItem className={ITEM} onSelect={() => open('/student/settings')}>
           <Settings />
           Settings
-          <Soon />
         </DropdownMenuItem>
         <DropdownMenuSeparator className="mx-0 bg-auth-line" />
         <DropdownMenuItem
@@ -83,10 +88,6 @@ function UserMenu({ profile }: { profile: UserProfile }) {
       </DropdownMenuContent>
     </DropdownMenu>
   )
-}
-
-function Soon() {
-  return <span className="ml-auto rounded-[4px] border border-auth-line px-1.5 text-[10px] text-auth-muted">Soon</span>
 }
 
 function Avatar({ profile, className }: { profile: UserProfile; className?: string }) {

@@ -22,6 +22,8 @@ export function EditorArea() {
   const activeFile = useWorkspaceStore(selectActiveFile)
   const theme = useUiStore((s) => s.theme)
   const wordWrap = useUiStore((s) => s.wordWrap)
+  const fontSize = useUiStore((s) => s.editorFontSize)
+  const minimap = useUiStore((s) => s.minimap)
 
   // When every tab is closed, keep showing the last model behind an overlay
   // instead of unmounting — the Monaco instance is created exactly once.
@@ -31,8 +33,14 @@ export function EditorArea() {
   const hasActiveFile = activeFile !== null
 
   const options = useMemo<Monaco.editor.IStandaloneEditorConstructionOptions>(
-    () => ({ wordWrap: wordWrap ? 'on' : 'off', readOnly: !hasActiveFile }),
-    [wordWrap, hasActiveFile],
+    () => ({
+      wordWrap: wordWrap ? 'on' : 'off',
+      readOnly: !hasActiveFile,
+      fontSize,
+      lineHeight: Math.round(fontSize * 1.5),
+      minimap: { enabled: minimap, renderCharacters: false, maxColumn: 100, showSlider: 'mouseover' },
+    }),
+    [wordWrap, hasActiveFile, fontSize, minimap],
   )
 
   const handleMount = useCallback(

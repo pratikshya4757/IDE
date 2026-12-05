@@ -22,6 +22,8 @@ export interface AuthService {
   sendPasswordReset(email: string): Promise<AuthResult>
   /** Passwordless: sends a magic-link / OTP to the given email address. */
   signInWithMagicLink(email: string): Promise<AuthResult>
+  /** Changes the signed-in user's display name (stored on their account). */
+  updateProfile(input: { fullName: string }): Promise<AuthResult>
   signOut(): Promise<void>
 }
 
@@ -105,6 +107,14 @@ export const supabaseAuthService: AuthService = {
   sendPasswordReset(email) {
     return attempt(async () => {
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
+      return error ? { ok: false, message: describe(error) } : { ok: true, session: null }
+    })
+  },
+
+  updateProfile({ fullName }) {
+    return attempt(async () => {
+      // Fires a USER_UPDATED session change, so the avatar and menu update everywhere.
+      const { error } = await supabase.auth.updateUser({ data: { full_name: fullName } })
       return error ? { ok: false, message: describe(error) } : { ok: true, session: null }
     })
   },

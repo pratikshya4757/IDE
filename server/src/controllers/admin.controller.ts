@@ -3,8 +3,56 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Logger } from 'pino'
 import { AppError } from '../lib/errors.js'
 import type { ActivityStore } from '../services/activity/activityStore.js'
+import { testsByEmail, type CandidateTest, type StudentTests } from '../services/tests/candidateTests.js'
+import type { Grader } from '../services/tests/grading.js'
+import type { TestStore } from '../services/tests/testStore.js'
 
-export function createAdminController(supabase: SupabaseClient | null, logger: Logger, activityStore: ActivityStore) {
+type CandidateStatus = 'Completed' | 'In Progress'
+
+/** A test still being taken keeps the candidate in progress, whatever else they have done. */
+function statusWith(base: CandidateStatus, tests: CandidateTest[], hasSubmissions: boolean): CandidateStatus {
+  if (tests.some((t) => t.state === 'in_progress')) return 'In Progress'
+  if (base === 'Completed') return 'Completed'
+  // Someone who has only taken tests, all submitted, has finished.
+  return tests.length > 0 && !hasSubmissions ? 'Completed' : base
+}
+
+const latest = (...times: (string | null | undefined)[]): string | null =>
+  times.filter((t): t is string => Boolean(t)).sort().at(-1) ?? null
+
+/** A student known only from their test attempts (no code submissions stored yet). */
+function candidateFromTests(entry: StudentTests) {
+  return {
+    // Not a database id: a stable, URL-safe id derived from the sign-in account.
+    id: `user-${entry.userId}`,
+    name: entry.name,
+    email: entry.email,
+    avatarUrl: null,
+    assessmentName: null,
+    assessmentDuration: null,
+    submissionTime: latest(...entry.tests.map((t) => t.submittedAt)),
+    status: statusWith('In Progress', entry.tests, false),
+    questions: [],
+    tests: entry.tests,
+  }
+}
+
+/**
+ * The admin's view of students. Code submissions come from the database and test
+ * attempts from the test store; both are joined on the student's sign-in email,
+ * so one person is one candidate.
+ */
+export function createAdminController(
+  supabase: SupabaseClient | null,
+  logger: Logger,
+  activityStore: ActivityStore,
+  tests: { store: TestStore; grader: Grader },
+) {
+  const attemptsByEmail = () => {
+    tests.grader.closeExpired()
+    return testsByEmail(tests.store.read().attempts)
+  }
+
   return {
     /** The activity recorded for one submission, from which the portal draws its heatmap. */
     async getActivity(req: Request, res: Response, next: NextFunction) {
@@ -20,7 +68,8 @@ export function createAdminController(supabase: SupabaseClient | null, logger: L
 
     async getCandidates(_req: Request, res: Response, next: NextFunction) {
       if (!supabase) {
-        return next(new AppError(503, 'SERVICE_UNAVAILABLE', 'Database is not configured.'))
+        // Without the database there are no code submissions, but test takers are still known.
+        return res.status(200).json({ candidates: [...attemptsByEmail().values()].map(candidateFromTests) })
       }
 
       try {
@@ -58,14 +107,20 @@ export function createAdminController(supabase: SupabaseClient | null, logger: L
           return next(new AppError(500, 'DATABASE_ERROR', 'Could not fetch candidates.'))
         }
 
-        // Only recorded facts are returned. Nothing is graded or measured yet, so
-        // there are no scores, test results, timings or keystroke counts.
+        // Code submissions are not graded; test attempts carry their own scores.
+        const byEmail = attemptsByEmail()
         const mapped = (candidates || []).map((cand: any) => {
           const session = cand.assessment_sessions?.[0]
           const assessment = session?.assessments
           const submissions = [...(cand.submissions || [])].sort((a: any, b: any) =>
             String(b.submitted_at ?? '').localeCompare(String(a.submitted_at ?? '')),
           )
+
+          const email = String(cand.email ?? '').trim().toLowerCase()
+          const taken = byEmail.get(email)?.tests ?? []
+          byEmail.delete(email)
+          const baseStatus: CandidateStatus =
+            cand.status === 'completed' || session?.status === 'submitted' ? 'Completed' : 'In Progress'
 
           return {
             id: cand.id,
@@ -74,8 +129,12 @@ export function createAdminController(supabase: SupabaseClient | null, logger: L
             avatarUrl: cand.avatar_url,
             assessmentName: assessment?.title ?? null,
             assessmentDuration: assessment?.duration_mins ? `${assessment.duration_mins} mins` : null,
-            submissionTime: session?.submitted_at ?? submissions[0]?.submitted_at ?? null,
-            status: cand.status === 'completed' || session?.status === 'submitted' ? 'Completed' : 'In Progress',
+            submissionTime: latest(
+              session?.submitted_at ?? submissions[0]?.submitted_at,
+              ...taken.map((t) => t.submittedAt),
+            ),
+            status: statusWith(baseStatus, taken, submissions.length > 0),
+            tests: taken,
             questions: submissions.map((sub: any) => ({
               id: String(sub.id),
               title: sub.problem_title || sub.file_name || 'Untitled',
@@ -87,7 +146,9 @@ export function createAdminController(supabase: SupabaseClient | null, logger: L
           }
         })
 
-        return res.status(200).json({ candidates: mapped })
+        // Students who have taken tests but never submitted code still appear.
+        const testOnly = [...byEmail.values()].map(candidateFromTests)
+        return res.status(200).json({ candidates: [...mapped, ...testOnly] })
       } catch (err) {
         logger.error({ err }, 'Error in getCandidates')
         return next(new AppError(500, 'INTERNAL_ERROR', 'Failed to retrieve candidates.'))

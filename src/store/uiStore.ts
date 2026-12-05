@@ -14,6 +14,9 @@ interface UiState {
   bottomPanelOpen: boolean
   bottomPanelTab: BottomPanelTab
   wordWrap: boolean
+  /** Editor text size in pixels (Settings page). */
+  editorFontSize: number
+  minimap: boolean
 
   setTheme: (theme: Theme) => void
   setAppMode: (mode: AppMode) => void
@@ -24,7 +27,15 @@ interface UiState {
   toggleBottomPanel: () => void
   showBottomPanel: (tab: BottomPanelTab) => void
   toggleWordWrap: () => void
+  setWordWrap: (wordWrap: boolean) => void
+  setEditorFontSize: (size: number) => void
+  setMinimap: (minimap: boolean) => void
+  /** Restores the Settings page options (theme and editor) to their defaults. */
+  resetSettings: () => void
 }
+
+export const EDITOR_FONT_SIZES = [12, 13, 14, 15, 16, 18, 20] as const
+const SETTINGS_DEFAULTS = { theme: 'dark' as Theme, wordWrap: false, editorFontSize: 14, minimap: true }
 
 export const UI_STORAGE_KEY = 'ide.ui.v1'
 
@@ -37,7 +48,9 @@ export const useUiStore = create<UiState>()(
       sidebarView: 'run',
       bottomPanelOpen: true,
       bottomPanelTab: 'terminal',
-      wordWrap: false,
+      wordWrap: SETTINGS_DEFAULTS.wordWrap,
+      editorFontSize: SETTINGS_DEFAULTS.editorFontSize,
+      minimap: SETTINGS_DEFAULTS.minimap,
 
       setTheme: (theme) => set({ theme }),
       setAppMode: (appMode) => set({ appMode }),
@@ -50,11 +63,15 @@ export const useUiStore = create<UiState>()(
       toggleBottomPanel: () => set((s) => ({ bottomPanelOpen: !s.bottomPanelOpen })),
       showBottomPanel: (tab) => set({ bottomPanelOpen: true, bottomPanelTab: tab }),
       toggleWordWrap: () => set((s) => ({ wordWrap: !s.wordWrap })),
+      setWordWrap: (wordWrap) => set({ wordWrap }),
+      setEditorFontSize: (size) => set({ editorFontSize: Math.min(24, Math.max(10, Math.round(size))) }),
+      setMinimap: (minimap) => set({ minimap }),
+      resetSettings: () => set(SETTINGS_DEFAULTS),
     }),
     {
       name: UI_STORAGE_KEY,
       version: 1,
-      partialize: ({ theme, appMode, sidebarOpen, sidebarView, bottomPanelOpen, bottomPanelTab, wordWrap }) => ({
+      partialize: ({
         theme,
         appMode,
         sidebarOpen,
@@ -62,6 +79,18 @@ export const useUiStore = create<UiState>()(
         bottomPanelOpen,
         bottomPanelTab,
         wordWrap,
+        editorFontSize,
+        minimap,
+      }) => ({
+        theme,
+        appMode,
+        sidebarOpen,
+        sidebarView,
+        bottomPanelOpen,
+        bottomPanelTab,
+        wordWrap,
+        editorFontSize,
+        minimap,
       }),
     },
   ),

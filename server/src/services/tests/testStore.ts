@@ -2,36 +2,36 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import type { Attempt, Test } from '../../types/company.js'
+import type { Attempt, Test } from '../../types/tests.js'
 
-export interface CompanyData {
+export interface TestData {
   tests: Test[]
   attempts: Attempt[]
 }
 
-/** `server/data/company`, whether running from `src` or `dist`. */
-export const DEFAULT_COMPANY_DIR = fileURLToPath(new URL('../../../data/company', import.meta.url))
+/** `server/data/tests`, whether running from `src` or `dist`. */
+export const DEFAULT_TESTS_DIR = fileURLToPath(new URL('../../../data/tests', import.meta.url))
 
 /**
  * Tests and attempts in one JSON file on this computer, so no database change is
  * needed. Reads and writes are synchronous, so updates cannot interleave.
  * Replace with database tables before running more than one server.
  */
-export class CompanyStore {
-  private data: CompanyData | null = null
+export class TestStore {
+  private data: TestData | null = null
 
-  constructor(private readonly directory: string = DEFAULT_COMPANY_DIR) {}
+  constructor(private readonly directory: string = DEFAULT_TESTS_DIR) {}
 
-  read(): CompanyData {
+  read(): TestData {
     if (!this.data) {
       const file = this.file()
       // A damaged file throws here rather than being replaced with an empty one.
-      this.data = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as CompanyData) : { tests: [], attempts: [] }
+      this.data = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as TestData) : { tests: [], attempts: [] }
     }
     return this.data
   }
 
-  update<T>(change: (data: CompanyData) => T): T {
+  update<T>(change: (data: TestData) => T): T {
     const result = change(this.read())
     mkdirSync(this.directory, { recursive: true })
     const temporary = `${this.file()}.tmp`

@@ -4,7 +4,6 @@ _Last updated: 1 December 2026. Describes the working tree at commit `07bf7fc` p
 
 ## Contents
 
-- [Company dashboard and tests](#company-dashboard-and-tests)
 1. [Overview](#1-overview)
 2. [Architecture](#2-architecture)
 3. [Getting started](#3-getting-started)
@@ -259,37 +258,6 @@ Press **Run**. Output appears in the **Terminal** tab.
 | Toggle theme | Ctrl+Alt+T | ⌘⌥T |
 | Find (editor) | Ctrl+F | ⌘F |
 
-## Company dashboard and tests
-
-All three areas run on one frontend port (5173) as React Router paths: `/student`, `/admin` and
-`/company`.
-
-**Setting the company sign-in.** There is one account. Set it once, then restart the server:
-
-```bash
-npm --prefix server run company:password
-```
-
-This writes `COMPANY_USERNAME` and `COMPANY_PASSWORD_HASH` (scrypt) to `server/.env`. The server
-refuses every `/api/v1/company/*` data request without the session cookie, which is `HttpOnly`,
-lasts 8 hours and is cleared by a server restart. Five wrong attempts block sign-in for a minute.
-
-**Company.** Create tests with multiple-choice and coding questions, publish them, and see each
-student's score, answers and test-case outcomes under **Results**.
-
-**Student.** **Tests** in the editor's top bar lists published tests. Each student gets one attempt;
-the timer starts on **Start** and the server enforces it. Answers are saved while working, and
-**Run samples** runs the visible test cases. Correct options and hidden test cases are never sent to
-the browser, and scores are shown only to the company.
-
-**Marking.** A multiple-choice question needs exactly the correct options. Coding marks are in
-proportion to the test cases passed (output is compared ignoring trailing spaces and blank lines).
-If the execution service cannot run the code, the marks stay pending; use **Grade again**.
-
-**Limits.** Tests and attempts are stored in `server/data/company/store.json` (git-ignored), on this
-computer only. Test answers are not part of the admin heatmaps or live monitor. The editor's
-**Submit** button is separate from tests and still stores a placeholder score.
-
 ## 5. Admin portal
 
 At `/admin`. Pages: Dashboard, Live Monitor, All Candidates, Candidate Details and Coding Answers.
@@ -352,6 +320,30 @@ server instance only. At most 20 admin viewers can connect at once.
 Students see "Visible to evaluator" in the status bar. Tell candidates what is shared and obtain
 their consent before using this in a real assessment.
 
+### Tests (`/admin/tests`, `/admin/test-results`)
+
+The admin writes tests; students take them at `/student/tests` (the **Tests** button in the IDE top bar).
+The code editor at `/student` is unchanged.
+
+1. **Write.** A test has a title, a duration (1–600 minutes) and up to 50 questions: multiple choice
+   (2–8 options, one or more correct) or coding (allowed languages, an optimal solution, up to 20 test
+   cases of input and expected output, each optionally hidden). Each question has its own marks.
+2. **Verify.** *Verify solution* runs the optimal solution on every test case through the normal execution
+   path (Express → execution service) and shows pass/fail with the actual output. A blank expected output
+   can be filled from the solution with *Fill blank outputs, then verify*.
+3. **Open.** A test can be opened only when every coding question has a passing check. Changing a
+   question's solution or test cases makes its check stale; an open test edited that way is hidden again.
+4. **Take.** The timer starts at *Start* and keeps running if the student leaves. Answers autosave. *Run
+   samples* runs the visible cases only. Submitting is final; an attempt that runs out of time is
+   submitted automatically (30 seconds of grace). Copy and paste are blocked as in the editor.
+5. **Score.** The server grades: MCQ is all-or-nothing, coding marks are proportional to passed cases
+   (hidden ones included). If code cannot run, those marks stay pending and *Grade again* on the result
+   page retries them. Only the admin sees scores.
+
+Students never receive correct options, the optimal solution or hidden cases. Hiding or deleting a test
+keeps the results already collected. Data is stored in `server/data/tests/store.json` (git-ignored).
+Any signed-in student can take any open test; there is no invite list.
+
 ## 6. Code execution
 
 ### Flow
@@ -412,6 +404,13 @@ Base path `/api/v1`. Requests from other computers are refused with 403. Student
 | `POST /admin/candidates` | no | Add a candidate `{ name, email }` |
 | `GET /admin/submissions/:id/activity` | no | Recorded activity for one submission |
 | `GET /admin/live` | no | Server-Sent Events stream of live student activity |
+| `GET/POST /admin/tests`, `GET/PUT/DELETE /admin/tests/:id` | no | List, create, read, update, delete tests |
+| `POST /admin/tests/:id/questions/:qid/verify` | no | Run the optimal solution on the test cases `{ fillBlank }` |
+| `POST /admin/tests/:id/publish` | no | Open or hide a test `{ published }`; 409 until verified |
+| `GET /admin/test-results`, `GET /admin/test-results/:id` | no | Scores and per-question detail |
+| `POST /admin/test-results/:id/regrade` | no | Grade pending coding marks again |
+| `GET /tests` | yes | Open tests and this student's state |
+| `POST /tests/:id/start`, `PUT /tests/:id/answers`, `POST /tests/:id/run`, `POST /tests/:id/submit` | yes | Take a test |
 
 ### Run code
 
@@ -599,7 +598,7 @@ The execution service result is from 28 November; that suite was not run again.
 |---|---|
 | Frontend type check | Passes |
 | Server type check | Passes |
-| Server tests | 72 pass |
+| Server tests | 76 pass |
 | Execution service tests | **53 pass, 1 fail, 18 skipped.** The failing test reads the local `.env`, whose per-language routing it does not expect. The skipped tests need Docker, which was not running |
 
 ### Adding a language

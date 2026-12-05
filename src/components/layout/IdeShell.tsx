@@ -5,6 +5,7 @@ import { BottomPanel } from '@/components/layout/BottomPanel'
 import { SidePanel } from '@/components/layout/SidePanel'
 import { StatusBar } from '@/components/layout/StatusBar'
 import { TopBar } from '@/components/layout/TopBar'
+import { TestNotice } from '@/components/tests/TestNotice'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useUiStore } from '@/store/uiStore'
 
@@ -25,6 +26,7 @@ export function IdeShell() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
+      <TestNotice />
       <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1 flex-col">
         <ResizablePanel id="workbench" minSize={160}>
           <div className="flex h-full">

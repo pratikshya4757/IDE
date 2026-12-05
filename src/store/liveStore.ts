@@ -9,6 +9,8 @@ interface LiveState {
   connection: LiveConnection
   students: Record<string, LiveStudent>
   selectedUserId: string | null
+  /** Goes up whenever any test attempt changes; test result pages reload on it. */
+  testActivity: number
   select: (userId: string) => void
 }
 
@@ -16,6 +18,7 @@ export const useLiveStore = create<LiveState>()((set) => ({
   connection: 'connecting',
   students: {},
   selectedUserId: null,
+  testActivity: 0,
   select: (selectedUserId) => set({ selectedUserId }),
 }))
 
@@ -25,6 +28,20 @@ export const useLiveStore = create<LiveState>()((set) => ({
  */
 export function connectLive(onSubmission: () => void): () => void {
   const abort = new AbortController()
+  // Autosaves during a test arrive every couple of seconds per student: refresh stored
+  // data at most this often, always including the latest change.
+  const REFRESH_MS = 2000
+  let lastRefresh = 0
+  let pending: ReturnType<typeof setTimeout> | undefined
+  const refreshSoon = () => {
+    if (pending) return
+    const wait = Math.max(0, lastRefresh + REFRESH_MS - Date.now())
+    pending = setTimeout(() => {
+      pending = undefined
+      lastRefresh = Date.now()
+      onSubmission()
+    }, wait)
+  }
   let delay = 1000
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -41,6 +58,9 @@ export function connectLive(onSubmission: () => void): () => void {
           onSubmission()
         } else if (event.type === 'student') {
           useLiveStore.setState((s) => ({ students: { ...s.students, [event.student.userId]: event.student } }))
+        } else if (event.type === 'test') {
+          useLiveStore.setState((s) => ({ testActivity: s.testActivity + 1 }))
+          refreshSoon()
         } else {
           onSubmission()
         }
@@ -59,5 +79,6 @@ export function connectLive(onSubmission: () => void): () => void {
   return () => {
     abort.abort()
     clearTimeout(timer)
+    clearTimeout(pending)
   }
 }

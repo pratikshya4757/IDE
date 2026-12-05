@@ -31,6 +31,7 @@ describe('GET /api/v1/admin/candidates', () => {
       submissionTime: null,
       status: 'In Progress',
       questions: [],
+      tests: [],
     })
   })
 

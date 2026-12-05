@@ -1,8 +1,9 @@
 import type { Logger } from 'pino'
 
-import type { Answer, Attempt, Question, QuestionResult } from '../../types/company.js'
+import type { Answer, Attempt, AttemptQuestion, QuestionResult } from '../../types/tests.js'
 import type { ExecutionService } from '../execution/executionService.js'
-import type { CompanyStore } from './companyStore.js'
+import type { TestStore } from './testStore.js'
+import { logEvent } from './attemptLog.js'
 
 /** Answers are still accepted this long after the deadline, to cover a slow connection. */
 export const GRACE_MS = 30_000
@@ -24,10 +25,19 @@ export function sameOutput(actual: string, expected: string): boolean {
  * in proportion to the test cases passed. Attempts are graded one at a time so
  * they do not crowd the execution service.
  */
-export function createGrader(store: CompanyStore, execution: ExecutionService, logger: Logger) {
+/**
+ * `onActivity` is told whenever an attempt changes state (submitted, graded), so
+ * the admin portal can update live.
+ */
+export function createGrader(
+  store: TestStore,
+  execution: ExecutionService,
+  logger: Logger,
+  onActivity: (attempt: Attempt) => void = () => undefined,
+) {
   let queue: Promise<unknown> = Promise.resolve()
 
-  async function gradeQuestion(attempt: Attempt, question: Question, answer: Answer | undefined): Promise<QuestionResult> {
+  async function gradeQuestion(attempt: Attempt, question: AttemptQuestion, answer: Answer | undefined): Promise<QuestionResult> {
     const graded = (awarded: number): QuestionResult => ({ questionId: question.id, status: 'graded', awarded })
 
     if (question.type === 'mcq') {
@@ -69,20 +79,37 @@ export function createGrader(store: CompanyStore, execution: ExecutionService, l
     store.update(() => {
       attempt.results = results
       attempt.grading = results.some((r) => r.status === 'pending') ? 'pending' : 'done'
+      const awarded = Math.round(results.reduce((sum, r) => sum + r.awarded, 0) * 100) / 100
+      const max = attempt.questions.reduce((sum, q) => sum + q.marks, 0)
+      logEvent(attempt, {
+        type: 'graded',
+        detail:
+          attempt.grading === 'pending'
+            ? `Graded: ${awarded} / ${max} so far; some code could not be run`
+            : `Graded: ${awarded} / ${max}`,
+      })
     })
+    onActivity(attempt)
   }
 
   const enqueue = (attemptId: string) => {
     queue = queue.then(() => grade(attemptId)).catch((err) => logger.error({ err, attemptId }, 'grading.crashed'))
   }
 
-  /** Closes an attempt with whatever answers it holds. */
-  function submit(attempt: Attempt, submittedAt: string): void {
+  /** Closes an attempt with whatever answers it holds. `timeUp`: closed because the time ran out. */
+  function submit(attempt: Attempt, submittedAt: string, timeUp = false): void {
     if (attempt.submittedAt) return
     store.update(() => {
       attempt.submittedAt = submittedAt
       attempt.grading = 'grading'
+      logEvent(
+        attempt,
+        timeUp
+          ? { type: 'auto_submitted', detail: 'Time ran out; the test was submitted automatically' }
+          : { type: 'submitted', detail: 'Submitted the test' },
+      )
     })
+    onActivity(attempt)
     enqueue(attempt.id)
   }
 
@@ -92,13 +119,14 @@ export function createGrader(store: CompanyStore, execution: ExecutionService, l
       store.update(() => {
         attempt.grading = 'grading'
       })
+      onActivity(attempt)
       enqueue(attempt.id)
     },
     /** Submits attempts whose time ran out while the student was away. */
     closeExpired() {
       const now = Date.now()
       for (const attempt of store.read().attempts) {
-        if (!attempt.submittedAt && Date.parse(attempt.deadline) + GRACE_MS < now) submit(attempt, attempt.deadline)
+        if (!attempt.submittedAt && Date.parse(attempt.deadline) + GRACE_MS < now) submit(attempt, attempt.deadline, true)
       }
     },
     /** Resolves when everything queued so far has been graded. */

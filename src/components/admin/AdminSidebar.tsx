@@ -1,8 +1,10 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronRight,
+  ClipboardList,
   FileCode2,
   Flame,
+  ListChecks,
   LayoutDashboard,
   Radio,
   Moon,
@@ -39,6 +41,20 @@ const NAV_ITEMS: NavItemDef[] = [
     label: 'Live Monitor',
     icon: Radio,
     description: 'Students working right now',
+  },
+  {
+    id: 'tests',
+    path: '/admin/tests',
+    label: 'Tests',
+    icon: ClipboardList,
+    description: 'Write questions for students',
+  },
+  {
+    id: 'test-results',
+    path: '/admin/test-results',
+    label: 'Test Results',
+    icon: ListChecks,
+    description: 'Scores for every student',
   },
   {
     id: 'candidates',

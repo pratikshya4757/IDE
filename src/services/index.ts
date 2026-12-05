@@ -8,26 +8,26 @@
 import { createHttpAdminService, type AdminService } from './admin/adminService'
 import { createHttpClient } from './api/httpClient'
 import { supabaseAuthService, type AuthService } from './auth/authService'
-import {
-  createHttpCompanyService,
-  createHttpTestService,
-  type CompanyService,
-  type TestService,
-} from './company/companyService'
 import { createHttpExecutionService, type ExecutionService } from './execution/executionService'
 import { createHttpLiveService, type LiveService } from './live/liveService'
 import { createSupabaseWorkspaceStorage, type WorkspaceStorage } from './storage/workspaceStorage'
 import { createHttpSubmissionService, type SubmissionService } from './submission/submissionService'
+import {
+  createHttpTestAdminService,
+  createHttpTestService,
+  type TestAdminService,
+  type TestService,
+} from './tests/testService'
 
 export interface AppServices {
   admin: AdminService
   auth: AuthService
-  company: CompanyService
   execution: ExecutionService
   live: LiveService
   submission: SubmissionService
-  tests: TestService
   storage: WorkspaceStorage
+  testAdmin: TestAdminService
+  tests: TestService
 }
 
 export const apiConfig = {
@@ -55,11 +55,11 @@ const http = createHttpClient({ baseUrl: apiConfig.baseUrl, getAuthToken: () => 
 export const services: AppServices = {
   admin: createHttpAdminService(http),
   auth,
-  company: createHttpCompanyService(http),
   execution: createHttpExecutionService(http),
   live: createHttpLiveService(http, { baseUrl: apiConfig.baseUrl }),
   submission: createHttpSubmissionService(http),
   storage: createSupabaseWorkspaceStorage(),
+  testAdmin: createHttpTestAdminService(http),
   tests: createHttpTestService(http),
 }
 

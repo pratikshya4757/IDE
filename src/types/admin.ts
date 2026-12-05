@@ -1,3 +1,5 @@
+import type { AttemptEvent, GradingState } from '@/types/tests'
+
 export type CandidateStatus = 'Completed' | 'In Progress'
 
 /** One stored code submission. Submissions are not graded. */
@@ -12,6 +14,24 @@ export interface QuestionAnswer {
   hasActivity: boolean
 }
 
+/** A test attempt on a candidate's record (from the tests store, joined by email). */
+export interface CandidateTest {
+  attemptId: string
+  testId: string
+  title: string
+  state: 'in_progress' | 'submitted'
+  startedAt: string
+  deadline: string
+  submittedAt: string | null
+  grading: GradingState
+  score: number
+  maxScore: number
+  answered: number
+  questionCount: number
+  lastActivityAt: string
+  events: AttemptEvent[]
+}
+
 export interface Candidate {
   id: string
   name: string
@@ -23,6 +43,8 @@ export interface Candidate {
   submissionTime: string | null
   status: CandidateStatus
   questions: QuestionAnswer[]
+  /** Test attempts, newest first. */
+  tests: CandidateTest[]
 }
 
 export type AdminNavTab =
@@ -32,6 +54,8 @@ export type AdminNavTab =
   | 'candidate-details'
   | 'coding-answers'
   | 'generate-heatmap'
+  | 'tests'
+  | 'test-results'
 
 // --- Heatmaps, built from recorded activity (data/heatmapTelemetry.ts) ---
 export type LineActivityLevel = 'none' | 'low' | 'medium' | 'high'

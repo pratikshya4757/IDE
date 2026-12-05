@@ -6,29 +6,28 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import type { Env } from './config/env.js'
 import { createAdminController } from './controllers/admin.controller.js'
-import { createCompanyController } from './controllers/company.controller.js'
+import { createAdminTestsController } from './controllers/adminTests.controller.js'
 import { createExecutionController } from './controllers/execution.controller.js'
 import { createLiveController, identityOf } from './controllers/live.controller.js'
 import { createSubmissionController } from './controllers/submission.controller.js'
 import { createTestController } from './controllers/test.controller.js'
 import { authenticate } from './middleware/auth.js'
-import { createCompanyAuth } from './middleware/companyAuth.js'
 import { errorHandler, notFound } from './middleware/errorHandler.js'
 import { localOnly } from './middleware/localOnly.js'
 import { executionRateLimit, InMemoryRateLimitStore, type RateLimitStore } from './middleware/rateLimit.js'
 import { requestContext } from './middleware/requestContext.js'
 import { activityRoutes } from './routes/activity.routes.js'
 import { adminRoutes } from './routes/admin.routes.js'
-import { companyRoutes } from './routes/company.routes.js'
 import { executionRoutes } from './routes/execution.routes.js'
 import { submissionRoutes } from './routes/submission.routes.js'
 import { testRoutes } from './routes/test.routes.js'
 import { FileActivityStore, type ActivityStore } from './services/activity/activityStore.js'
-import { CompanyStore } from './services/company/companyStore.js'
-import { createGrader, type Grader } from './services/company/grading.js'
 import type { ExecutionClient } from './services/execution/executionClient.js'
+import type { Attempt } from './types/tests.js'
 import { ExecutionService } from './services/execution/executionService.js'
 import { LiveHub } from './services/live/liveHub.js'
+import { createGrader, type Grader } from './services/tests/grading.js'
+import { TestStore } from './services/tests/testStore.js'
 
 export interface AppDependencies {
   env: Env
@@ -38,8 +37,8 @@ export interface AppDependencies {
   supabase?: SupabaseClient | null
   /** Where activity recorded with submissions is kept. */
   activityStore?: ActivityStore
-  /** Company tests and students' attempts. */
-  companyStore?: CompanyStore
+  /** Tests written by the admin, and students' attempts. */
+  testStore?: TestStore
   /** Lets tests wait for grading to finish. */
   onGrader?: (grader: Grader) => void
 }
@@ -52,7 +51,7 @@ export function createApp({
   rateLimitStore,
   supabase,
   activityStore = new FileActivityStore(),
-  companyStore = new CompanyStore(),
+  testStore = new TestStore(),
   onGrader,
 }: AppDependencies) {
   const app = express()
@@ -71,7 +70,7 @@ export function createApp({
   // Submissions also carry the recorded coding activity.
   app.use('/api/v1/submissions', express.json({ limit: '2mb' }))
   // Whole tests, and a student's answers to every question, are larger than one run.
-  app.use(['/api/v1/company/tests', '/api/v1/tests'], express.json({ limit: '2mb' }))
+  app.use(['/api/v1/admin/tests', '/api/v1/tests'], express.json({ limit: '2mb' }))
   // Body cap sized for the largest valid request; anything bigger is a 413 before parsing.
   app.use(express.json({ limit: env.MAX_CODE_BYTES + env.MAX_STDIN_BYTES + 16 * 1024 }))
 
@@ -102,16 +101,19 @@ export function createApp({
   const submissionController = createSubmissionController(supabase ?? null, logger, activityStore, (req, submission) =>
     liveHub.recordSubmission(identityOf(req.user!), submission),
   )
-  const adminController = createAdminController(supabase ?? null, logger, activityStore)
-
-  const grader = createGrader(companyStore, executionService, logger)
+  // Every change to a test attempt is pushed to connected admins as it happens.
+  const onTestActivity = (attempt: Attempt) => liveHub.recordTestActivity(attempt.student.id, attempt.id)
+  const grader = createGrader(testStore, executionService, logger, onTestActivity)
   onGrader?.(grader)
-  const companyAuth = createCompanyAuth({
-    username: env.COMPANY_USERNAME,
-    passwordHash: env.COMPANY_PASSWORD_HASH,
-    secureCookie: env.NODE_ENV === 'production',
-  })
-  const testController = createTestController(companyStore, grader, executionService, { maxCodeBytes: env.MAX_CODE_BYTES })
+  const adminController = createAdminController(supabase ?? null, logger, activityStore, { store: testStore, grader })
+  const adminTestsController = createAdminTestsController(testStore, grader, executionService)
+  const testController = createTestController(
+    testStore,
+    grader,
+    executionService,
+    { maxCodeBytes: env.MAX_CODE_BYTES },
+    onTestActivity,
+  )
 
   const api = express.Router()
   api.get('/health', async (_req, res) => {
@@ -121,8 +123,7 @@ export function createApp({
   api.use('/execution', executionRoutes(controller, runThrottle))
   api.use('/submissions', submissionRoutes(submissionController))
   api.use('/activity', activityRoutes(liveController, activityThrottle))
-  api.use('/admin', adminRoutes(adminController, liveController))
-  api.use('/company', companyRoutes(companyAuth, createCompanyController(companyStore, grader)))
+  api.use('/admin', adminRoutes(adminController, liveController, adminTestsController))
   api.use('/tests', testRoutes(testController, runThrottle))
 
   app.use('/api/v1', api)

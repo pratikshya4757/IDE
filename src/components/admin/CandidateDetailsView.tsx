@@ -13,7 +13,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { LANGUAGES } from '@/config/languages'
 import { cn } from '@/lib/utils'
-import { formatDateTime } from '@/lib/formatDate'
+import { formatDateTime, formatEventTime } from '@/lib/formatDate'
+import { ActivityLog, TestStateBadge } from '@/components/admin/TestActivity'
 import { useAdminStore } from '@/store/adminStore'
 import type { CandidateStatus } from '@/types/admin'
 
@@ -128,6 +129,42 @@ export function CandidateDetailsView() {
             </span>
             <span className="mt-0.5 font-semibold text-foreground block">{formatDateTime(candidate.submissionTime)}</span>
           </div>
+        </div>
+      </div>
+
+      {/* Tests: live from the tests store, joined to this candidate by email */}
+      <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="flex flex-col gap-1 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-foreground">Tests</h3>
+            <p className="text-[11px] text-muted-foreground">
+              Every answer, run and submission appears here as the candidate works.
+            </p>
+          </div>
+          <div className="text-[11px] text-muted-foreground">{candidate.tests.length} taken</div>
+        </div>
+        {candidate.tests.length === 0 && (
+          <p className="px-4 py-8 text-center text-xs text-muted-foreground">No tests started yet.</p>
+        )}
+        <div className="divide-y divide-border">
+          {candidate.tests.map((test) => (
+            <section key={test.attemptId} className="space-y-3 p-4" aria-label={test.title}>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">{test.title}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {test.answered} of {test.questionCount} answered · started {formatDateTime(test.startedAt)} · last
+                    activity {formatEventTime(test.lastActivityAt)}
+                  </p>
+                </div>
+                <TestStateBadge test={test} />
+                <Button variant="outline" size="sm" onClick={() => navigate(`/admin/test-results/${test.attemptId}`)}>
+                  View answers
+                </Button>
+              </div>
+              <ActivityLog events={test.events} limit={12} className="max-h-60 overflow-y-auto rounded-lg border border-border bg-muted/20 p-3" />
+            </section>
+          ))}
         </div>
       </div>
 

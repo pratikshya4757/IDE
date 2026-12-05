@@ -1,36 +1,45 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { CARD, errorText, scoreLabel } from '@/components/company/ui'
+import { CARD, errorText, scoreLabel } from '@/components/tests/ui'
 import { Button } from '@/components/ui/button'
 import { formatDateTime } from '@/lib/formatDate'
-import { services } from '@/services'
-import type { ResultSummary } from '@/types/company'
+import type { ResultSummary } from '@/types/tests'
 
 const REFRESH_MS = 5000
 
-export function CompanyResults() {
+/** Every student's attempt with its score; shared by the company dashboard and the admin portal. */
+export function ResultsList({
+  basePath,
+  load,
+  refreshKey,
+}: {
+  basePath: string
+  load: () => Promise<ResultSummary[]>
+  /** Changes on live test activity: the list reloads at once. */
+  refreshKey?: number
+}) {
   const [results, setResults] = useState<ResultSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // Refreshed regularly, so new submissions appear without reloading.
   useEffect(() => {
-    const load = () =>
-      services.company.listResults().then(
+    const refresh = () =>
+      load().then(
         (list) => {
           setResults(list)
           setError(null)
         },
         (e) => setError(errorText(e)),
       )
-    void load()
-    const timer = setInterval(load, REFRESH_MS)
+    void refresh()
+    const timer = setInterval(refresh, REFRESH_MS)
     return () => clearInterval(timer)
-  }, [])
+  }, [load, refreshKey])
 
   return (
     <>
-      <h2 className="text-xl font-bold tracking-tight">Results</h2>
+      <h2 className="text-xl font-bold tracking-tight">Test results</h2>
       {error && (
         <p role="alert" className="text-xs text-destructive">
           {error}
@@ -48,7 +57,7 @@ export function CompanyResults() {
           </div>
           <span className="text-sm font-bold">{scoreLabel(result)}</span>
           <Button variant="outline" asChild>
-            <Link to={`/company/results/${result.id}`}>View</Link>
+            <Link to={`${basePath}/${result.id}`}>View</Link>
           </Button>
         </div>
       ))}

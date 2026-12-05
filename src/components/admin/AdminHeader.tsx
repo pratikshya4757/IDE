@@ -22,6 +22,10 @@ export function AdminHeader() {
     currentTabLabel = 'Coding Answers'
   } else if (location.pathname.includes('/admin/generate-heatmap')) {
     currentTabLabel = 'Generate Heatmap'
+  } else if (location.pathname.includes('/admin/test-results')) {
+    currentTabLabel = 'Test Results'
+  } else if (location.pathname.includes('/admin/tests')) {
+    currentTabLabel = 'Tests'
   }
 
   return (

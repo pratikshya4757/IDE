@@ -26,9 +26,6 @@ const EnvSchema = z.object({
   // Supabase (Database & Auth)
   SUPABASE_URL: z.url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
-  // The company dashboard's one account; set with `npm run company:password`.
-  COMPANY_USERNAME: z.string().min(1).optional(),
-  COMPANY_PASSWORD_HASH: z.string().min(1).optional(),
   // Sign-in providers whose users may use the API (comma-separated Supabase provider ids).
   AUTH_ALLOWED_PROVIDERS: z
     .string()

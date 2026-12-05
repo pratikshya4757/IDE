@@ -1,6 +1,6 @@
 /** Shared by the company dashboard and the student test pages. */
 
-import type { ResultSummary } from '@/types/company'
+import type { ResultSummary } from '@/types/tests'
 
 export const FIELD =
   'w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary focus:ring-1 focus:ring-primary'

@@ -8,6 +8,7 @@ import { LanguagePicker } from '@/components/layout/LanguagePicker'
 import { Button } from '@/components/ui/button'
 import { SHORTCUTS } from '@/config/shortcuts'
 import { useRunStore } from '@/store/runStore'
+import { useStudentTests } from '@/store/studentTestsStore'
 import { useUiStore } from '@/store/uiStore'
 import { selectActiveFile, useWorkspaceStore } from '@/store/workspaceStore'
 
@@ -51,13 +52,20 @@ function ActiveFileCrumb() {
   )
 }
 
-/** Company tests. Open files are saved first, since the editor is left behind. */
+/** Opens the admin's tests. The badge counts the ones this student can still take. */
 function TestsButton() {
   const navigate = useNavigate()
+  // Shared with the in-editor test notice: one check for both.
+  const open = useStudentTests()?.filter((t) => t.state !== 'submitted').length ?? 0
+
+  // Open files are saved first, since the editor is left behind.
   return (
     <Button variant="outline" size="sm" onClick={() => void saveAllFiles().then(() => navigate('/student/tests'))}>
       <ClipboardList />
       Tests
+      {open > 0 && (
+        <span className="rounded-full bg-primary px-1.5 text-[10px] font-bold text-primary-foreground">{open}</span>
+      )}
     </Button>
   )
 }

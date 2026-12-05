@@ -25,6 +25,8 @@ export type LiveEvent =
   | { type: 'snapshot'; students: LiveStudent[] }
   | { type: 'student'; student: LiveStudent }
   | { type: 'submission'; userId: string; submissionId: string }
+  /** A test attempt changed: started, answered, ran, submitted or graded. */
+  | { type: 'test'; userId: string; attemptId: string }
 
 export interface ActivityReport {
   fileName: string | null

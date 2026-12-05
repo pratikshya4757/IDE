@@ -40,6 +40,8 @@ export type LiveEvent =
   | { type: 'snapshot'; students: LiveStudent[] }
   | { type: 'student'; student: LiveStudent }
   | { type: 'submission'; userId: string; submissionId: string }
+  /** A test attempt changed: started, answered, ran, submitted or graded. */
+  | { type: 'test'; userId: string; attemptId: string }
 
 export interface ActivityUpdate {
   fileName?: string | null
@@ -99,6 +101,11 @@ export class LiveHub {
     student.lastSubmission = { ...submission, at: this.timestamp() }
     this.publish({ type: 'student', student: { ...student } })
     this.publish({ type: 'submission', userId: identity.userId, submissionId: submission.submissionId })
+  }
+
+  /** Tells admins a test attempt changed, so they reload it. Attempts are stored, not held here. */
+  recordTestActivity(userId: string, attemptId: string): void {
+    this.publish({ type: 'test', userId, attemptId })
   }
 
   /** Marks silent students offline (announcing the change) and forgets very old ones. */

@@ -2,9 +2,10 @@ import { z } from 'zod'
 
 import { LANGUAGES, type Language } from './execution.js'
 
-/** Tests written in the company dashboard, and students' attempts at them. */
+/** Tests the admin writes, and students' attempts at them. */
 
 const MAX_CASE_BYTES = 8 * 1024
+const MAX_SOLUTION_BYTES = 64 * 1024
 
 const caseText = z.string().max(MAX_CASE_BYTES, { error: 'Test case input and output are limited to 8 KB each.' })
 
@@ -33,6 +34,12 @@ const codingSchema = z.strictObject({
   ...common,
   type: z.literal('coding'),
   languages: z.array(z.enum(LANGUAGES)).min(1, { error: 'Allow at least one language.' }),
+  /** The admin's optimal solution. It is never sent to students; it proves the test cases are right. */
+  solution: z.strictObject({
+    language: z.enum(LANGUAGES),
+    code: z.string().refine((s) => Buffer.byteLength(s, 'utf8') <= MAX_SOLUTION_BYTES, { error: 'The solution is too large.' }),
+  }),
+  /** `expected` may be left blank and filled from the solution when verifying. */
   testCases: z
     .array(z.strictObject({ input: caseText, expected: caseText, hidden: z.boolean() }))
     .min(1, { error: 'Add at least one test case.' })
@@ -46,6 +53,21 @@ export const testInputSchema = z.strictObject({
     .int()
     .min(1, { error: 'Duration must be at least 1 minute.' })
     .max(600, { error: 'Duration is limited to 600 minutes.' }),
+  /**
+   * Who may take the test, by sign-in email. Empty: every signed-in student.
+   * Normalized to lowercase without duplicates.
+   */
+  assignedEmails: z
+    .array(
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .pipe(z.email({ error: 'Assigned candidates must be valid email addresses.' })),
+    )
+    .max(1000, { error: 'At most 1000 assigned candidates.' })
+    .default([])
+    .transform((emails) => [...new Set(emails)]),
   questions: z
     .array(z.discriminatedUnion('type', [mcqSchema, codingSchema]))
     .min(1, { error: 'Add at least one question.' })
@@ -55,12 +77,35 @@ export const testInputSchema = z.strictObject({
 
 export type TestInput = z.infer<typeof testInputSchema>
 export type Question = TestInput['questions'][number]
+export type CodingQuestion = Extract<Question, { type: 'coding' }>
+
+/** What a student attempt keeps of a question: never the solution. */
+export type AttemptQuestion = Exclude<Question, { type: 'coding' }> | Omit<CodingQuestion, 'solution'>
+
+export interface CaseVerification {
+  passed: boolean
+  /** `passed`, `wrong_output`, or the execution status (`timeout`, `runtime_error`, ...). */
+  outcome: string
+  /** What the solution printed (or its error), for the admin to compare. */
+  actual: string
+  timeMs: number | null
+}
+
+/** The result of running the solution on a coding question's test cases. */
+export interface Verification {
+  /** Which solution and test cases it covers; a different one means the result is out of date. */
+  fingerprint: string
+  passed: boolean
+  ranAt: string
+  cases: CaseVerification[]
+}
 
 export interface Test extends TestInput {
   id: string
   published: boolean
   createdAt: string
   updatedAt: string
+  verifications: Record<string, Verification>
 }
 
 export function answersSchema(maxCodeBytes: number) {
@@ -91,13 +136,24 @@ export interface QuestionResult {
   cases?: { passed: boolean; hidden: boolean; outcome: string }[]
 }
 
+export type AttemptEventType = 'started' | 'answered' | 'ran' | 'submitted' | 'auto_submitted' | 'graded'
+
+/** One thing a student did during an attempt, for the admin's activity log. */
+export interface AttemptEvent {
+  at: string
+  type: AttemptEventType
+  questionId?: string
+  /** Plain-language note, e.g. "Question 2 (coding): python, 14 lines". */
+  detail: string
+}
+
 export interface Attempt {
   id: string
   testId: string
   testTitle: string
   durationMinutes: number
   /** Copied when the attempt starts, so later edits do not change what was asked or marked. */
-  questions: Question[]
+  questions: AttemptQuestion[]
   student: { id: string; name: string; email: string }
   startedAt: string
   deadline: string
@@ -105,4 +161,6 @@ export interface Attempt {
   answers: Record<string, Answer>
   grading: 'not_submitted' | 'grading' | 'done' | 'pending'
   results: QuestionResult[]
+  /** What the student did, oldest first. Absent on attempts saved before the log existed. */
+  events?: AttemptEvent[]
 }

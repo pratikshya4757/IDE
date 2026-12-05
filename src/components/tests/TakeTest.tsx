@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Loader2, Play, Send } from 'lucide-react'
 
-import { CARD, FIELD, errorText } from '@/components/company/ui'
+import { CARD, FIELD, errorText } from '@/components/tests/ui'
 import { CodeAnswer } from '@/components/tests/CodeAnswer'
 import { Button } from '@/components/ui/button'
 import { LANGUAGES, type LanguageId } from '@/config/languages'
@@ -10,7 +10,7 @@ import { useClipboardGuard } from '@/hooks/useClipboardGuard'
 import { cn } from '@/lib/utils'
 import { services } from '@/services'
 import { useAuthStore } from '@/store/authStore'
-import type { Answer, Answers, SampleRun, StudentAttempt, StudentQuestion } from '@/types/company'
+import type { Answer, Answers, SampleRun, StudentAttempt, StudentQuestion } from '@/types/tests'
 
 const AUTOSAVE_MS = 1500
 

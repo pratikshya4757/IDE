@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
-import { CARD, errorText, scoreLabel } from '@/components/company/ui'
+import { ActivityLog } from '@/components/admin/TestActivity'
+import { CARD, errorText, scoreLabel } from '@/components/tests/ui'
 import { Button } from '@/components/ui/button'
 import { LANGUAGES } from '@/config/languages'
 import { cn } from '@/lib/utils'
-import { services } from '@/services'
-import type { Answer, Question, QuestionMark, ResultDetail } from '@/types/company'
+import type { Answer, AttemptQuestion, QuestionMark, ResultDetail } from '@/types/tests'
 
-export function CompanyResultView() {
+/** One attempt in full. Only the admin portal passes `regrade`. */
+export function ResultDetailView({
+  basePath,
+  load: fetchResult,
+  regrade: regradeResult,
+  refreshKey,
+}: {
+  basePath: string
+  load: (id: string) => Promise<ResultDetail>
+  regrade?: (id: string) => Promise<void>
+  /** Changes when the attempt may have changed (live test activity): the result reloads. */
+  refreshKey?: number
+}) {
   const { id = '' } = useParams()
   const [result, setResult] = useState<ResultDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
-    services.company.getResult(id).then(setResult, (e) => setError(errorText(e)))
-  }, [id])
-  useEffect(load, [load])
+    fetchResult(id).then(setResult, (e) => setError(errorText(e)))
+  }, [id, fetchResult])
+  // Reloaded on live activity, so answers appear while the student is still working.
+  useEffect(load, [load, refreshKey])
 
   // Grading runs in the background; check again until it is done.
   useEffect(() => {
@@ -27,11 +40,11 @@ export function CompanyResultView() {
 
   if (!result) return <p className="text-xs text-muted-foreground">{error ?? 'Loading…'}</p>
 
-  const regrade = () => services.company.regrade(result.id).then(load, (e) => setError(errorText(e)))
+  const regrade = () => regradeResult?.(result.id).then(load, (e) => setError(errorText(e)))
 
   return (
     <>
-      <Link to="/company/results" className="text-xs text-primary hover:underline">
+      <Link to={basePath} className="text-xs text-primary hover:underline">
         ← All results
       </Link>
       <div className={cn(CARD, 'flex flex-wrap items-center gap-3')}>
@@ -42,7 +55,7 @@ export function CompanyResultView() {
           </p>
         </div>
         <span className="text-lg font-bold">{scoreLabel(result)}</span>
-        {result.submittedAt && result.grading !== 'grading' && (
+        {regradeResult && result.submittedAt && result.grading !== 'grading' && (
           <Button variant="outline" onClick={() => void regrade()}>
             Grade again
           </Button>
@@ -52,6 +65,12 @@ export function CompanyResultView() {
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
+      )}
+      {result.events && (
+        <section className={cn(CARD, 'space-y-2')} aria-label="Activity">
+          <h3 className="text-sm font-semibold">Activity</h3>
+          <ActivityLog events={result.events} className="max-h-72 overflow-y-auto" />
+        </section>
       )}
       {result.questions.map((question, index) => (
         <QuestionResultCard
@@ -73,7 +92,7 @@ function QuestionResultCard({
   mark,
 }: {
   number: number
-  question: Question
+  question: AttemptQuestion
   answer: Answer | undefined
   mark: QuestionMark | undefined
 }) {
