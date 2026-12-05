@@ -156,6 +156,8 @@ export interface StudentTest {
   title: string
   durationMinutes: number
   questionCount: number
+  /** How many of the questions are coding questions (the rest are multiple choice). */
+  codingCount: number
   maxScore: number
   state: 'new' | 'in_progress' | 'submitted'
 }

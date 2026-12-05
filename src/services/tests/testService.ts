@@ -1,5 +1,6 @@
 import type { LanguageId } from '@/config/languages'
 import type { HttpClient } from '@/services/api/httpClient'
+import type { CodingActivity } from '@/services/contracts'
 import type {
   Answers,
   ResultDetail,
@@ -12,6 +13,9 @@ import type {
   TestSummary,
   Verification,
 } from '@/types/tests'
+
+/** Recorded editor activity, by coding question id. */
+export type TestActivity = Record<string, CodingActivity>
 
 const id = encodeURIComponent
 
@@ -65,9 +69,11 @@ export function createHttpTestAdminService(http: HttpClient): TestAdminService {
 export interface TestService {
   list(): Promise<StudentTest[]>
   start(testId: string): Promise<StudentAttempt>
-  save(testId: string, answers: Answers): Promise<void>
+  /** `activity`: editor activity per coding question, for the admin's heatmaps. */
+  save(testId: string, answers: Answers, activity?: TestActivity): Promise<void>
   run(testId: string, questionId: string, language: LanguageId, code: string): Promise<SampleRun[]>
-  submit(testId: string, answers: Answers): Promise<void>
+  /** Submits every answer, multiple choice and code alike. */
+  submit(testId: string, answers: Answers, activity?: TestActivity): Promise<void>
 }
 
 export function createHttpTestService(http: HttpClient): TestService {
@@ -78,15 +84,15 @@ export function createHttpTestService(http: HttpClient): TestService {
     async start(testId) {
       return (await http.post<{ attempt: StudentAttempt }>(`/tests/${id(testId)}/start`, {})).attempt
     },
-    async save(testId, answers) {
-      await http.put(`/tests/${id(testId)}/answers`, { answers })
+    async save(testId, answers, activity) {
+      await http.put(`/tests/${id(testId)}/answers`, activity ? { answers, activity } : { answers })
     },
     async run(testId, questionId, language, code) {
       const body = { questionId, language, code }
       return (await http.post<{ cases: SampleRun[] }>(`/tests/${id(testId)}/run`, body)).cases
     },
-    async submit(testId, answers) {
-      await http.post(`/tests/${id(testId)}/submit`, { answers })
+    async submit(testId, answers, activity) {
+      await http.post(`/tests/${id(testId)}/submit`, activity ? { answers, activity } : { answers })
     },
   }
 }

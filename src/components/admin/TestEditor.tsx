@@ -170,6 +170,7 @@ function Editor({ testId }: { testId: string | null }) {
   }
 
   const total = draft.questions.reduce((sum, q) => sum + (q.marks || 0), 0)
+  const codingMarks = draft.questions.filter((q) => q.type === 'coding').reduce((sum, q) => sum + (q.marks || 0), 0)
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-6">
@@ -212,10 +213,11 @@ function Editor({ testId }: { testId: string | null }) {
               {index + 1}. {question.type === 'mcq' ? 'Multiple choice' : 'Coding'}
             </h3>
             {question.type === 'coding' && <StateBadge state={dirty ? 'unsaved' : (saved?.states[question.id] ?? 'unverified')} />}
-            <label className="ml-auto flex items-center gap-1.5 text-xs">
-              Marks
+            <label className="ml-auto flex items-center gap-1.5 text-xs font-medium">
+              Marks for this question
               <input
-                className={cn(FIELD, 'w-20')}
+                className={cn(FIELD, 'w-20 font-semibold')}
+                aria-label={`Marks for question ${index + 1}`}
                 type="number"
                 min={1}
                 value={question.marks || ''}
@@ -281,7 +283,9 @@ function Editor({ testId }: { testId: string | null }) {
             {saved.published ? 'Hide from students' : 'Open to students'}
           </Button>
         )}
-        <span className="text-xs text-muted-foreground">Total: {total} marks</span>
+        <span className="text-xs text-muted-foreground">
+          Total: <strong className="text-foreground">{total} marks</strong> (coding {codingMarks} · MCQ {total - codingMarks})
+        </span>
         {message && (
           <span role="status" className={cn('text-xs', message.failed ? 'text-destructive' : 'text-muted-foreground')}>
             {message.text}

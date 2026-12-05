@@ -13,6 +13,7 @@ import { AppError } from '../src/lib/errors.js'
 import type { ExecutionClient } from '../src/services/execution/executionClient.js'
 import { sameOutput, type Grader } from '../src/services/tests/grading.js'
 import { TestStore } from '../src/services/tests/testStore.js'
+import { FileActivityStore } from '../src/services/activity/activityStore.js'
 
 const STUDENT = { Authorization: 'Bearer student-token' }
 
@@ -79,6 +80,8 @@ function setup() {
     executionClient: { execute: sandbox, runtimes: vi.fn(), ping: vi.fn(async () => true) },
     supabase,
     testStore: new TestStore(directory),
+    // Never the real data folder.
+    activityStore: new FileActivityStore(path.join(directory, 'activity')),
     onGrader: (g) => (grader = g),
   })
   return { app, grader }
@@ -431,6 +434,48 @@ describe('test activity reaches the admin', () => {
     expect(list[0]).toMatchObject({ id: 'db-1', name: 'Uma', status: 'In Progress' })
     expect(list[0].questions).toHaveLength(1)
     expect(list[0].tests).toHaveLength(1)
+  })
+})
+
+describe('heatmaps for test coding answers', () => {
+  const activity = {
+    version: 1,
+    startedAt: '2026-12-05T10:00:00.000Z',
+    durationSeconds: 60,
+    activeSeconds: 42,
+    timesAway: 0,
+    lines: [{ line: 1, seconds: 30, edits: 3, visits: 2 }],
+    minutes: [{ minute: 0, activeSeconds: 42, keystrokes: 20, edits: 3, cursorMoves: 4, pastes: 0, lines: [{ line: 1, visits: 2, edits: 3 }] }],
+  }
+
+  it('stores the editor activity sent with answers and lists the code with its heatmap', async () => {
+    const { app, grader } = setup()
+    const id = await create(app, [mcq, coding()])
+    await verify(app, id).expect(200)
+    await publish(app, id).expect(200)
+    await request(app).post(`/api/v1/tests/${id}/start`).set(STUDENT).expect(200)
+    const answers = { c1: { language: 'python', code: 'double' } }
+    // Malformed activity is ignored; the answers are still saved.
+    await request(app).put(`/api/v1/tests/${id}/answers`).set(STUDENT).send({ answers, activity: { c1: { bogus: true } } }).expect(200)
+    await request(app).post(`/api/v1/tests/${id}/submit`).set(STUDENT).send({ answers, activity: { c1: activity } }).expect(200)
+    await grader.idle()
+
+    const [candidate] = (await request(app).get('/api/v1/admin/candidates').expect(200)).body.candidates
+    expect(candidate.questions).toHaveLength(1)
+    const [answer] = candidate.questions
+    expect(answer).toMatchObject({ title: 'Quiz · Q2', language: 'python', code: 'double', hasActivity: true })
+    expect(answer.id).toMatch(/^test-[0-9a-f]{40}$/)
+    const stored = await request(app).get(`/api/v1/admin/submissions/${answer.id}/activity`).expect(200)
+    expect(stored.body.activity.activeSeconds).toBe(42)
+  })
+
+  it('lists the student test summary with its coding count', async () => {
+    const { app } = setup()
+    const id = await create(app, [mcq, coding()])
+    await verify(app, id).expect(200)
+    await publish(app, id).expect(200)
+    const listed = (await request(app).get('/api/v1/tests').set(STUDENT).expect(200)).body.tests[0]
+    expect(listed).toMatchObject({ questionCount: 2, codingCount: 1, maxScore: 14, state: 'new' })
   })
 })
 

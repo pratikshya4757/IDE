@@ -4,7 +4,10 @@ import type { Request, Response } from 'express'
 
 import { AppError } from '../lib/errors.js'
 import type { TestStore } from '../services/tests/testStore.js'
+import type { ActivityStore } from '../services/activity/activityStore.js'
 import { isAssignedTo } from '../services/tests/access.js'
+import { testActivityId } from '../services/tests/candidateTests.js'
+import { codingActivitySchema } from '../types/activity.js'
 import { changedQuestions, describeAnswer, logEvent, questionLabel } from '../services/tests/attemptLog.js'
 import { GRACE_MS, sameOutput, type Grader } from '../services/tests/grading.js'
 import type { ExecutionService } from '../services/execution/executionService.js'
@@ -29,7 +32,26 @@ export function createTestController(
   limits: { maxCodeBytes: number },
   /** Told after every recorded student action, so the admin portal can update live. */
   onActivity: (attempt: Attempt) => void = () => undefined,
+  /** Keeps the editor activity recorded for each coding answer, for the admin's heatmaps. */
+  activityStore?: ActivityStore,
 ) {
+  /**
+   * Editor activity sent with a save or submit (`{ activity: { [questionId]: CodingActivity } }`).
+   * It comes from the browser and is evidence, not proof; bad data never costs the student their answers.
+   */
+  const saveActivity = async (attempt: Attempt, body: unknown) => {
+    const activity = (body as { activity?: unknown } | undefined)?.activity
+    if (!activityStore || typeof activity !== 'object' || activity === null) return
+    for (const question of attempt.questions) {
+      if (question.type !== 'coding') continue
+      const recorded = (activity as Record<string, unknown>)[question.id]
+      if (recorded === undefined) continue
+      const parsed = codingActivitySchema.safeParse(recorded)
+      if (!parsed.success) continue
+      await activityStore.save(testActivityId(attempt.id, question.id), parsed.data).catch(() => undefined)
+    }
+  }
+
   const schema = answersSchema(limits.maxCodeBytes)
 
   const attemptOf = (req: Request) =>
@@ -99,6 +121,7 @@ export function createTestController(
               title: t.title,
               durationMinutes: t.durationMinutes,
               questionCount: t.questions.length,
+              codingCount: t.questions.filter((q) => q.type === 'coding').length,
               maxScore: maxScore(t.questions),
               state: !attempt ? 'new' : attempt.submittedAt ? 'submitted' : 'in_progress',
             }
@@ -146,8 +169,10 @@ export function createTestController(
       res.json({ attempt: view(attempt) })
     },
 
-    save(req: Request, res: Response) {
-      saveAnswers(timedAttempt(req), req.body)
+    async save(req: Request, res: Response) {
+      const attempt = timedAttempt(req)
+      saveAnswers(attempt, req.body)
+      await saveActivity(attempt, req.body)
       res.json({ saved: true })
     },
 
@@ -189,10 +214,12 @@ export function createTestController(
       res.json({ cases })
     },
 
-    submit(req: Request, res: Response) {
+    async submit(req: Request, res: Response) {
       const attempt = openAttempt(req)
       // Too late: the answers last saved in time are the ones marked.
       if (onTime(attempt)) saveAnswers(attempt, req.body)
+      // Activity is kept even when late: it records how the code was written, not what is marked.
+      await saveActivity(attempt, req.body)
       grader.submit(attempt, new Date().toISOString())
       res.json({ submitted: true })
     },

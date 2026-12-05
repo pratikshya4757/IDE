@@ -113,6 +113,7 @@ export function createApp({
     executionService,
     { maxCodeBytes: env.MAX_CODE_BYTES },
     onTestActivity,
+    activityStore,
   )
 
   const api = express.Router()

@@ -32,7 +32,8 @@ function candidateFromTests(entry: StudentTests) {
     assessmentDuration: null,
     submissionTime: latest(...entry.tests.map((t) => t.submittedAt)),
     status: statusWith('In Progress', entry.tests, false),
-    questions: [],
+    // Test coding answers: viewable as code and as heatmaps like any submission.
+    questions: entry.codeAnswers,
     tests: entry.tests,
   }
 }
@@ -50,7 +51,7 @@ export function createAdminController(
 ) {
   const attemptsByEmail = () => {
     tests.grader.closeExpired()
-    return testsByEmail(tests.store.read().attempts)
+    return testsByEmail(tests.store.read().attempts, (id) => activityStore.has(id))
   }
 
   return {
@@ -118,6 +119,7 @@ export function createAdminController(
 
           const email = String(cand.email ?? '').trim().toLowerCase()
           const taken = byEmail.get(email)?.tests ?? []
+          const testCode = byEmail.get(email)?.codeAnswers ?? []
           byEmail.delete(email)
           const baseStatus: CandidateStatus =
             cand.status === 'completed' || session?.status === 'submitted' ? 'Completed' : 'In Progress'
@@ -142,7 +144,7 @@ export function createAdminController(
               submittedAt: sub.submitted_at ?? null,
               code: sub.source_code || '',
               hasActivity: activityStore.has(String(sub.id)),
-            })),
+            })).concat(testCode),
           }
         })
 
